@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-app: #f8fafc;
+    --bg-surface: #ffffff;
+    --bg-elevated: #f1f5f9;
+    --bg-hover: #e2e8f0;
+    --border-subtle: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #64748b;
+    --accent: #4f46e5;
+    --accent-hover: #4338ca;
+    --accent-soft: rgba(79, 70, 229, 0.1);
+    --chart-grid: #e2e8f0;
+    --chart-axis: #64748b;
+    --tooltip-bg: #ffffff;
+    --tooltip-border: #e2e8f0;
+  }
+
+  .dark {
+    --bg-app: #0b0d10;
+    --bg-surface: #11141a;
+    --bg-elevated: #161a22;
+    --bg-hover: #1e2430;
+    --border-subtle: #232834;
+    --border-strong: #323949;
+    --text-primary: #f3f4f6;
+    --text-secondary: #9ca3af;
+    --text-muted: #6b7280;
+    --accent: #6366f1;
+    --accent-hover: #5558e6;
+    --accent-soft: rgba(99, 102, 241, 0.14);
+    --chart-grid: #232834;
+    --chart-axis: #6b7280;
+    --tooltip-bg: #161a22;
+    --tooltip-border: #232834;
+  }
+
+  body {
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  .font-mono-num {
+    font-family: "JetBrains Mono", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.nx-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+}
+
+.nx-elevated {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.nx-input {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  transition: border-color 150ms ease;
+}
+
+.nx-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.nx-input::placeholder {
+  color: var(--text-muted);
+}
+
+.nx-btn-primary {
+  background-color: var(--accent);
+  color: #ffffff;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 0.5rem 0.875rem;
+  transition: background-color 150ms ease;
+  cursor: pointer;
+}
+
+.nx-btn-primary:hover {
+  background-color: var(--accent-hover);
+}
+
+.nx-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.nx-btn-secondary {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 0.5rem 0.875rem;
+  transition: background-color 150ms ease;
+  cursor: pointer;
+}
+
+.nx-btn-secondary:hover {
+  background-color: var(--bg-hover);
+}

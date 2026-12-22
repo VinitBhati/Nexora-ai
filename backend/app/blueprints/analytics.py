@@ -1,0 +1,255 @@
+"""Analytics, Command Center, Multi-Module Reports, and CSV Export blueprint."""
+import csv
+import io
+from datetime import date, timedelta
+from flask import Blueprint, Response, jsonify, request
+from app.extensions import db
+from app.models import (
+    AnalyticsDaily,
+    AutomationWorkflow,
+    Campaign,
+    Contact,
+    Conversation,
+    Interaction,
+    Lead,
+    Post,
+    Report,
+    SupportTicket,
+    Task,
+)
+from app.utils.auth_helpers import require_workspace_role
+
+analytics_bp = Blueprint("analytics", __name__, url_prefix="/api/analytics")
+
+
+@analytics_bp.get("/overview")
+@require_workspace_role("viewer")
+def overview(ws_id, _member):
+    days = int(request.args.get("days", 14))
+    platform_filter = (request.args.get("platform") or "").strip().lower()
+    campaign_id = request.args.get("campaign_id")
+
+    cutoff = date.today() - timedelta(days=max(1, days - 1))
+
+    post_query = Post.query.filter_by(workspace_id=ws_id)
+    lead_query = Lead.query.filter_by(workspace_id=ws_id)
+    if campaign_id:
+        post_query = post_query.filter_by(campaign_id=int(campaign_id))
+        lead_query = lead_query.filter_by(campaign_id=int(campaign_id))
+
+    posts_all = post_query.all()
+    if platform_filter:
+        posts_all = [
+            p for p in posts_all
+            if any(t.social_account and t.social_account.platform == platform_filter for t in p.targets)
+        ]
+
+    scheduled_count = sum(1 for p in posts_all if p.status == "scheduled")
+    published_count = sum(1 for p in posts_all if p.status == "published")
+
+    contacts_count = Contact.query.filter_by(workspace_id=ws_id).count()
+    qualified_count = Contact.query.filter_by(workspace_id=ws_id, lifecycle_stage="qualified").count()
+    all_leads = lead_query.all()
+    open_leads = [l for l in all_leads if l.status == "open"]
+    won_leads = [l for l in all_leads if l.status == "won"]
+    pipeline_value = sum((l.estimated_value or 0) for l in open_leads)
+    won_revenue = sum((l.estimated_value or 0) for l in won_leads)
+
+    daily = (
+        AnalyticsDaily.query.filter(
+            AnalyticsDaily.workspace_id == ws_id,
+            AnalyticsDaily.metric_date >= cutoff,
+        )
+        .order_by(AnalyticsDaily.metric_date.asc())
+        .all()
+    )
+    total_engagements = sum(d.engagements for d in daily)
+    total_impressions = sum(d.impressions for d in daily)
+
+    recent_interactions = (
+        Interaction.query.filter_by(workspace_id=ws_id)
+        .order_by(Interaction.occurred_at.desc())
+        .limit(6)
+        .all()
+    )
+
+    upcoming_posts = (
+        Post.query.filter_by(workspace_id=ws_id, status="scheduled")
+        .order_by(Post.scheduled_at.asc())
+        .limit(5)
+        .all()
+    )
+
+    open_tickets = SupportTicket.query.filter(
+        SupportTicket.workspace_id == ws_id,
+        SupportTicket.status.in_(["open", "in_progress"]),
+    ).count()
+    pending_tasks = Task.query.filter(
+        Task.workspace_id == ws_id,
+        Task.status != "done",
+    ).count()
+    unread_conversations = sum(
+        (c.unread_count or 0) for c in Conversation.query.filter_by(workspace_id=ws_id).all()
+    )
+
+    top_contact = Contact.query.filter_by(workspace_id=ws_id).order_by(Contact.lead_score.desc()).first()
+    ai_summary = (
+        f"You have {len(open_leads)} active opportunities worth ${pipeline_value:,.0f} and "
+        f"{qualified_count} qualified leads. "
+        + (f"Top priority contact: {top_contact.full_name} (score {top_contact.lead_score}/100). " if top_contact else "")
+        + f"{pending_tasks} pending task(s) and {unread_conversations} unread inbox message(s) need attention."
+    )
+
+    conversion_rate = round((len(won_leads) / len(all_leads) * 100), 1) if all_leads else 0.0
+
+    return jsonify({
+        "kpis": {
+            "scheduled_posts": scheduled_count,
+            "published_posts": published_count,
+            "total_impressions": total_impressions,
+            "total_engagements": total_engagements,
+            "active_leads": len(open_leads),
+            "contacts_count": contacts_count,
+            "qualified_leads": qualified_count,
+            "won_leads": len(won_leads),
+            "won_revenue": round(won_revenue, 2),
+            "pipeline_value": round(pipeline_value, 2),
+            "conversion_rate": conversion_rate,
+            "open_tickets": open_tickets,
+            "pending_tasks": pending_tasks,
+            "unread_conversations": unread_conversations,
+        },
+        "ai_summary": ai_summary,
+        "daily_trend": [
+            {
+                "date": d.metric_date.isoformat(),
+                "impressions": d.impressions,
+                "engagements": d.engagements,
+                "new_leads": d.new_leads,
+                "conversions": d.conversions,
+            }
+            for d in daily
+        ],
+        "recent_signals": [
+            {
+                "id": ix.id,
+                "type": ix.type,
+                "content": ix.content,
+                "sentiment_label": ix.sentiment_label,
+                "contact_id": ix.contact_id,
+                "contact_name": ix.contact.full_name if ix.contact else "Unknown",
+                "lead_score": ix.contact.lead_score if ix.contact else 0,
+                "platform": ix.social_profile.platform if ix.social_profile else "social",
+                "handle": ix.social_profile.handle if ix.social_profile else "",
+                "occurred_at": ix.occurred_at.isoformat(),
+            }
+            for ix in recent_interactions
+        ],
+        "upcoming_posts": [
+            {
+                "id": p.id,
+                "title": p.title,
+                "ai_generated": p.ai_generated,
+                "scheduled_at": p.scheduled_at.isoformat() if p.scheduled_at else None,
+                "platforms": [t.social_account.platform for t in p.targets if t.social_account],
+            }
+            for p in upcoming_posts
+        ],
+        "funnel": [
+            {"stage": "Interactions", "count": Interaction.query.filter_by(workspace_id=ws_id).count()},
+            {"stage": "Contacts", "count": contacts_count},
+            {"stage": "Active Leads", "count": len(all_leads)},
+            {"stage": "Won", "count": len(won_leads)},
+        ],
+    })
+
+
+@analytics_bp.get("/modules")
+@require_workspace_role("viewer")
+def module_analytics(ws_id, _member):
+    campaigns = Campaign.query.filter_by(workspace_id=ws_id).all()
+    leads = Lead.query.filter_by(workspace_id=ws_id).all()
+    tickets = SupportTicket.query.filter_by(workspace_id=ws_id).all()
+    workflows = AutomationWorkflow.query.filter_by(workspace_id=ws_id).all()
+    tasks = Task.query.filter_by(workspace_id=ws_id).all()
+
+    campaign_rows = []
+    for c in campaigns:
+        c_leads = [l for l in leads if l.campaign_id == c.id]
+        val = sum((l.estimated_value or 0) for l in c_leads)
+        roi = round(((val - (c.budget or 0)) / c.budget * 100), 1) if (c.budget or 0) > 0 else None
+        campaign_rows.append({
+            "id": c.id,
+            "name": c.name,
+            "status": c.status,
+            "budget": c.budget or 0,
+            "leads": len(c_leads),
+            "pipeline_value": round(val, 2),
+            "roi_pct": roi,
+        })
+
+    return jsonify({
+        "campaigns": campaign_rows,
+        "support": {
+            "total": len(tickets),
+            "open": sum(1 for t in tickets if t.status in ("open", "in_progress")),
+            "resolved": sum(1 for t in tickets if t.status in ("resolved", "closed")),
+        },
+        "tasks": {
+            "total": len(tasks),
+            "done": sum(1 for t in tasks if t.status == "done"),
+            "pending": sum(1 for t in tasks if t.status != "done"),
+        },
+        "automation": {
+            "total_workflows": len(workflows),
+            "active_workflows": sum(1 for w in workflows if w.is_active),
+            "total_runs": sum((w.run_count or 0) for w in workflows),
+        },
+    })
+
+
+@analytics_bp.get("/export")
+@require_workspace_role("viewer")
+def export_analytics_csv(ws_id, _member):
+    daily = AnalyticsDaily.query.filter_by(workspace_id=ws_id).order_by(AnalyticsDaily.metric_date.asc()).all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["date", "impressions", "engagements", "new_leads", "conversions", "sentiment_avg"])
+    for d in daily:
+        writer.writerow([d.metric_date.isoformat(), d.impressions, d.engagements, d.new_leads, d.conversions, d.sentiment_avg or ""])
+    return Response(
+        buf.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=nexora_analytics.csv"},
+    )
+
+
+@analytics_bp.get("/reports")
+@require_workspace_role("viewer")
+def list_reports(ws_id, _member):
+    reports = Report.query.filter_by(workspace_id=ws_id).order_by(Report.created_at.desc()).all()
+    return jsonify({
+        "reports": [
+            {"id": r.id, "name": r.name, "module": r.module, "config": r.config or {}, "created_at": r.created_at.isoformat()}
+            for r in reports
+        ]
+    })
+
+
+@analytics_bp.post("/reports")
+@require_workspace_role("editor")
+def save_report(ws_id, member):
+    data = request.get_json(silent=True) or {}
+    name = (data.get("name") or "").strip()
+    if not name:
+        return jsonify({"error": "Report name is required"}), 400
+    r = Report(
+        workspace_id=ws_id,
+        name=name,
+        module=data.get("module") or "overview",
+        config=data.get("config") or {},
+        created_by=member.user_id,
+    )
+    db.session.add(r)
+    db.session.commit()
+    return jsonify({"report": {"id": r.id, "name": r.name, "module": r.module}}), 201
