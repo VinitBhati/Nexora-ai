@@ -52,6 +52,8 @@ def create_app(config_class=Config) -> Flask:
         ensure_schema_updates()
         if not app.config.get("TESTING"):
             from app.seed import seed_demo_data
+            from app.seed_team import seed_demo_team
             seed_demo_data()
+            seed_demo_team()
 
     return app
