@@ -34,8 +34,8 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { CREATE_SHORTCUTS } from "../lib/access";
 import { apiRequest } from "../lib/api";
-import { hasMinRole } from "../lib/roles";
 import AIBrainDrawer from "./AIBrainDrawer";
 import CommandPalette from "./CommandPalette";
 
@@ -76,7 +76,7 @@ const NAV_GROUPS = [
       { to: "/operations/tickets", label: "Support Tickets", icon: LifeBuoy },
       { to: "/operations/email", label: "Email Center", icon: Mail },
       { to: "/operations/forms", label: "Lead Forms", icon: FileText },
-      { to: "/operations/automation", label: "Automation", icon: Workflow, minRole: "admin" },
+      { to: "/operations/automation", label: "Automation", icon: Workflow },
     ],
   },
   {
@@ -84,14 +84,14 @@ const NAV_GROUPS = [
     label: "Intelligence & Admin",
     items: [
       { to: "/analytics", label: "Analytics", icon: BarChart3 },
-      { to: "/settings/integrations", label: "Integrations", icon: Link2, minRole: "admin" },
+      { to: "/settings/integrations", label: "Integrations", icon: Link2 },
       { to: "/settings/workspace", label: "Settings", icon: Settings },
     ],
   },
 ];
 
 export default function AppShell({ children }) {
-  const { user, workspaces, activeWorkspace, switchWorkspace, verifyEmailNow, logout } = useAuth();
+  const { user, workspaces, activeWorkspace, can, canOpen, switchWorkspace, verifyEmailNow, logout } = useAuth();
   const { resolvedTheme, toggleTheme } = useTheme();
   const navigate = useNavigate();
 
@@ -144,13 +144,13 @@ export default function AppShell({ children }) {
     setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
   }
 
+  const createItems = CREATE_SHORTCUTS.filter((item) => can(item.permission));
+
   const SidebarContent = (
     <div className="flex flex-col h-full justify-between">
       <nav className="space-y-3 overflow-y-auto pr-0.5">
         {NAV_GROUPS.map((group) => {
-          const visibleItems = group.items.filter(
-            (it) => !it.minRole || hasMinRole(activeWorkspace?.role, it.minRole)
-          );
+          const visibleItems = group.items.filter((it) => canOpen(it.to));
           if (visibleItems.length === 0) return null;
           const isOpen = openGroups[group.id];
           return (
@@ -271,49 +271,47 @@ export default function AppShell({ children }) {
             </kbd>
           </button>
 
-          <button
-            onClick={() => setBrainOpen(true)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-medium hover:opacity-90 cursor-pointer"
-            title="Open Nexora AI Brain"
-          >
-            <Bot className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">AI Brain</span>
-          </button>
-
-          <div className="relative">
+          {canOpen("/ai-brain") && (
             <button
-              onClick={() => setQuickOpen((v) => !v)}
-              className="nx-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5"
+              onClick={() => setBrainOpen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-medium hover:opacity-90 cursor-pointer"
+              title="Open Nexora AI Brain"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Create</span>
+              <Bot className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">AI Brain</span>
             </button>
-            {quickOpen && (
-              <div
-                className="absolute right-0 mt-2 w-44 nx-card shadow-xl p-1.5 z-40 space-y-0.5"
-                onMouseLeave={() => setQuickOpen(false)}
+          )}
+
+          {createItems.length > 0 && (
+            <div className="relative">
+              <button
+                onClick={() => setQuickOpen((v) => !v)}
+                className="nx-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5"
               >
-                {[
-                  { label: "New Post", to: "/studio" },
-                  { label: "New Contact", to: "/crm/contacts" },
-                  { label: "New Campaign", to: "/marketing/campaigns" },
-                  { label: "New Task", to: "/operations/tasks" },
-                  { label: "New Ticket", to: "/operations/tickets" },
-                ].map((item) => (
-                  <button
-                    key={item.label}
-                    onClick={() => {
-                      setQuickOpen(false);
-                      navigate(item.to);
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-md text-xs hover:bg-[var(--bg-elevated)] cursor-pointer"
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+                <Plus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Create</span>
+              </button>
+              {quickOpen && (
+                <div
+                  className="absolute right-0 mt-2 w-44 nx-card shadow-xl p-1.5 z-40 space-y-0.5"
+                  onMouseLeave={() => setQuickOpen(false)}
+                >
+                  {createItems.map((item) => (
+                    <button
+                      key={item.label}
+                      onClick={() => {
+                        setQuickOpen(false);
+                        navigate(item.path);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-md text-xs hover:bg-[var(--bg-elevated)] cursor-pointer"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="relative">
             <button
@@ -378,7 +376,7 @@ export default function AppShell({ children }) {
                 {activeWorkspace?.role && (
                   <span
                     className={`text-[9px] uppercase px-1.5 py-0.5 rounded font-semibold ${
-                      hasMinRole(activeWorkspace.role, "admin")
+                      can("workspace.manage")
                         ? "bg-[var(--accent-soft)] text-[var(--accent)]"
                         : "nx-elevated text-[var(--text-secondary)]"
                     }`}
@@ -433,7 +431,7 @@ export default function AppShell({ children }) {
       </div>
 
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
-      <AIBrainDrawer open={brainOpen} onClose={() => setBrainOpen(false)} />
+      {canOpen("/ai-brain") && <AIBrainDrawer open={brainOpen} onClose={() => setBrainOpen(false)} />}
     </div>
   );
 }

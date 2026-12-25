@@ -5,7 +5,7 @@ import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
 
 export default function PipelinePage() {
-  const { workspaceVersion } = useAuth();
+  const { workspaceVersion, can } = useAuth();
   const toast = useToast();
 
   const [stages, setStages] = useState([]);
@@ -27,7 +27,7 @@ export default function PipelinePage() {
     const [pData, cData, campData] = await Promise.all([
       apiRequest("/crm/pipeline"),
       apiRequest("/crm/contacts"),
-      apiRequest("/campaigns").catch(() => ({ campaigns: [] })),
+      can("campaigns.read") ? apiRequest("/campaigns").catch(() => ({ campaigns: [] })) : { campaigns: [] },
     ]);
     setStages(pData.stages || []);
     setLeads(pData.leads || []);
@@ -130,12 +130,14 @@ export default function PipelinePage() {
                   <div key={l.id} className="nx-elevated p-3 rounded-lg space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="text-xs font-medium leading-snug">{l.title}</div>
-                      <button
-                        onClick={() => deleteLead(l.id)}
-                        className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer shrink-0"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
+                      {can("leads.delete") && (
+                        <button
+                          onClick={() => deleteLead(l.id)}
+                          className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                     <div className="text-[11px] text-[var(--text-secondary)]">
                       {l.contact?.full_name} {l.contact?.company ? `· ${l.contact.company}` : ""}

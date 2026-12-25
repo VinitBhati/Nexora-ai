@@ -4,13 +4,12 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
-import { isAdminRole } from "../lib/roles";
 
 export default function WorkspaceSettingsPage() {
-  const { user, activeWorkspace, createWorkspace, refreshMe, workspaceVersion } = useAuth();
+  const { user, activeWorkspace, createWorkspace, refreshMe, workspaceVersion, can } = useAuth();
   const { theme, setTheme } = useTheme();
   const toast = useToast();
-  const isAdmin = isAdminRole(activeWorkspace?.role);
+  const isAdmin = can("workspace.manage");
 
   const [tab, setTab] = useState(isAdmin ? "workspace" : "profile"); // profile, workspace, team, audit
   const [members, setMembers] = useState([]);
@@ -41,8 +40,12 @@ export default function WorkspaceSettingsPage() {
   useEffect(() => {
     setWsName(activeWorkspace?.name || "");
     setWsIndustry(activeWorkspace?.industry || "");
-    loadTeam().catch(() => {});
-    loadAudit();
+    if (isAdmin) {
+      loadTeam().catch(() => {});
+      loadAudit();
+    } else {
+      setTab("profile");
+    }
   }, [workspaceVersion, activeWorkspace?.id]);
 
   async function saveProfile(e) {

@@ -5,7 +5,7 @@ import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
 
 export default function InboxPage() {
-  const { workspaceVersion } = useAuth();
+  const { workspaceVersion, can } = useAuth();
   const toast = useToast();
 
   const [conversations, setConversations] = useState([]);
@@ -166,10 +166,12 @@ export default function InboxPage() {
                     <option value="pending">Pending</option>
                     <option value="resolved">Resolved</option>
                   </select>
-                  <button onClick={convertToLead} className="nx-btn-secondary inline-flex items-center gap-1">
-                    <UserPlus className="w-3.5 h-3.5" />
-                    Convert to Lead
-                  </button>
+                  {can("inbox.convert_lead") && (
+                    <button onClick={convertToLead} className="nx-btn-secondary inline-flex items-center gap-1">
+                      <UserPlus className="w-3.5 h-3.5" />
+                      Convert to Lead
+                    </button>
+                  )}
                 </div>
               </div>
 

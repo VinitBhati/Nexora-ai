@@ -5,7 +5,7 @@ import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
 
 export default function CompaniesPage() {
-  const { workspaceVersion } = useAuth();
+  const { workspaceVersion, can } = useAuth();
   const toast = useToast();
   const [companies, setCompanies] = useState([]);
   const [showAdd, setShowAdd] = useState(false);
@@ -71,9 +71,11 @@ export default function CompaniesPage() {
                   <div className="text-[11px] text-[var(--text-muted)]">{c.industry || "General"} · {c.size || "—"} employees</div>
                 </div>
               </div>
-              <button onClick={() => handleDelete(c.id)} className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer">
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              {can("companies.delete") && (
+                <button onClick={() => handleDelete(c.id)} className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
             {c.website && (
               <div className="flex items-center gap-1.5 text-xs text-[var(--accent)]">

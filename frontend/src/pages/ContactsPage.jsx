@@ -5,7 +5,7 @@ import { useToast } from "../context/ToastContext";
 import { apiRequest, getToken, getWorkspaceId } from "../lib/api";
 
 export default function ContactsPage() {
-  const { workspaceVersion } = useAuth();
+  const { workspaceVersion, can } = useAuth();
   const toast = useToast();
 
   const [contacts, setContacts] = useState([]);
@@ -189,10 +189,12 @@ export default function ContactsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button onClick={handleExportCSV} className="nx-btn-secondary inline-flex items-center gap-1.5">
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </button>
+          {can("contacts.export") && (
+            <button onClick={handleExportCSV} className="nx-btn-secondary inline-flex items-center gap-1.5">
+              <Download className="w-3.5 h-3.5" />
+              Export CSV
+            </button>
+          )}
           <label className="nx-btn-secondary inline-flex items-center gap-1.5 cursor-pointer">
             <Upload className="w-3.5 h-3.5" />
             Import CSV
@@ -386,7 +388,7 @@ export default function ContactsPage() {
               </span>
             </div>
             <div className="flex items-center gap-2">
-              {selected360 && (
+              {selected360 && can("contacts.delete") && (
                 <button
                   onClick={() => handleDelete(selected360.contact.id)}
                   className="p-1.5 rounded text-rose-500 hover:bg-rose-500/10 cursor-pointer"

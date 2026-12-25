@@ -25,7 +25,7 @@ import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
 
 export default function OverviewPage() {
-  const { workspaceVersion } = useAuth();
+  const { workspaceVersion, can, canOpen } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
 
@@ -52,9 +52,11 @@ export default function OverviewPage() {
       .then(setData)
       .catch((err) => setError(err.message));
 
-    apiRequest("/campaigns")
-      .then((res) => setCampaigns(res.campaigns || []))
-      .catch(() => {});
+    if (can("campaigns.read")) {
+      apiRequest("/campaigns")
+        .then((res) => setCampaigns(res.campaigns || []))
+        .catch(() => {});
+    }
 
     apiRequest("/auth/preferences")
       .then((pref) => {
@@ -84,12 +86,36 @@ export default function OverviewPage() {
   }
 
   const { kpis, ai_summary, daily_trend, recent_signals, upcoming_posts } = data;
+
+  // Analysts and viewers see company totals. Everyone else sees only the parts they work with.
+  const seesTotals = can("totals.read");
+  const shows = (permission) => seesTotals || can(permission);
+  const queue = [
+    shows("tasks.read") && `${kpis.pending_tasks} tasks`,
+    shows("tickets.read") && `${kpis.open_tickets} tickets`,
+    shows("inbox.read") && `${kpis.unread_conversations} unread`,
+  ].filter(Boolean);
+
   const cards = [
-    { label: "Total Customers & Leads", value: kpis.contacts_count, sub: `${kpis.qualified_leads} qualified`, icon: Users, to: "/crm/contacts" },
-    { label: "Open Pipeline", value: `$${kpis.pipeline_value.toLocaleString()}`, sub: `${kpis.active_leads} active deals · ${kpis.conversion_rate}% win`, icon: Sparkles, to: "/crm/pipeline" },
-    { label: "Social Engagements", value: kpis.total_engagements.toLocaleString(), sub: `${kpis.published_posts} published · ${kpis.scheduled_posts} scheduled`, icon: TrendingUp, to: "/analytics" },
-    { label: "Operations Queue", value: kpis.pending_tasks + kpis.open_tickets, sub: `${kpis.pending_tasks} tasks · ${kpis.open_tickets} tickets · ${kpis.unread_conversations} unread`, icon: CheckSquare, to: "/operations/tasks" },
-  ];
+    { label: "Total Customers & Leads", value: kpis.contacts_count, sub: `${kpis.qualified_leads} qualified`, icon: Users, to: "/crm/contacts", visible: shows("contacts.read") },
+    { label: "Open Pipeline", value: `$${kpis.pipeline_value.toLocaleString()}`, sub: `${kpis.active_leads} active deals · ${kpis.conversion_rate}% win`, icon: Sparkles, to: "/crm/pipeline", visible: shows("leads.read") },
+    { label: "Social Engagements", value: kpis.total_engagements.toLocaleString(), sub: `${kpis.published_posts} published · ${kpis.scheduled_posts} scheduled`, icon: TrendingUp, to: canOpen("/analytics") ? "/analytics" : "/studio", visible: shows("content.read") },
+    { label: "Operations Queue", value: kpis.pending_tasks + kpis.open_tickets, sub: queue.join(" · "), icon: CheckSquare, to: "/operations/tasks", visible: shows("tasks.read") },
+  ].filter((card) => card.visible);
+
+  const widgetOptions = [
+    { key: "aiSummary", label: "AI Executive Summary", visible: true },
+    { key: "trendChart", label: "Engagement Trend Chart", visible: shows("content.read") },
+    { key: "upcomingPosts", label: "Upcoming Posts", visible: can("content.read") },
+    { key: "recentSignals", label: "Social → CRM Signals", visible: can("contacts.read") },
+  ].filter((w) => w.visible);
+  const showWidget = (key) => widgets[key] && widgetOptions.some((w) => w.key === key);
+
+  const shortcuts = [
+    { label: "Unified Social Inbox", sub: `${kpis.unread_conversations} unread conversation(s)`, icon: Inbox, color: "text-[var(--accent)]", to: "/marketing/inbox" },
+    { label: "Support Helpdesk", sub: `${kpis.open_tickets} open support ticket(s)`, icon: LifeBuoy, color: "text-amber-500", to: "/operations/tickets" },
+    { label: "Team Tasks", sub: `${kpis.pending_tasks} pending task(s)`, icon: CheckSquare, color: "text-emerald-500", to: "/operations/tasks" },
+  ].filter((s) => canOpen(s.to));
 
   return (
     <div className="space-y-6">
@@ -112,30 +138,34 @@ export default function OverviewPage() {
             <option value={30}>Last 30 days</option>
           </select>
 
-          <select
-            value={platform}
-            onChange={(e) => setPlatform(e.target.value)}
-            className="nx-input py-1.5"
-          >
-            <option value="">All Platforms</option>
-            <option value="linkedin">LinkedIn</option>
-            <option value="instagram">Instagram</option>
-            <option value="facebook">Facebook</option>
-            <option value="x">X</option>
-          </select>
+          {shows("content.read") && (
+            <select
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value)}
+              className="nx-input py-1.5"
+            >
+              <option value="">All Platforms</option>
+              <option value="linkedin">LinkedIn</option>
+              <option value="instagram">Instagram</option>
+              <option value="facebook">Facebook</option>
+              <option value="x">X</option>
+            </select>
+          )}
 
-          <select
-            value={campaignId}
-            onChange={(e) => setCampaignId(e.target.value)}
-            className="nx-input py-1.5"
-          >
-            <option value="">All Campaigns</option>
-            {campaigns.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+          {can("campaigns.read") && (
+            <select
+              value={campaignId}
+              onChange={(e) => setCampaignId(e.target.value)}
+              className="nx-input py-1.5"
+            >
+              <option value="">All Campaigns</option>
+              {campaigns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
 
           <button
             onClick={() => setCustomizing((v) => !v)}
@@ -150,12 +180,7 @@ export default function OverviewPage() {
       {customizing && (
         <div className="nx-card p-4 flex flex-wrap items-center gap-4 text-xs">
           <span className="font-medium text-[var(--text-secondary)]">Visible Widgets:</span>
-          {[
-            { key: "aiSummary", label: "AI Executive Summary" },
-            { key: "trendChart", label: "Engagement Trend Chart" },
-            { key: "upcomingPosts", label: "Upcoming Posts" },
-            { key: "recentSignals", label: "Social → CRM Signals" },
-          ].map((w) => (
+          {widgetOptions.map((w) => (
             <label key={w.key} className="inline-flex items-center gap-1.5 cursor-pointer">
               <input
                 type="checkbox"
@@ -179,9 +204,11 @@ export default function OverviewPage() {
               <p className="text-xs text-[var(--text-primary)] mt-0.5 leading-relaxed">{ai_summary}</p>
             </div>
           </div>
-          <button onClick={() => navigate("/ai-brain")} className="nx-btn-secondary shrink-0">
-            Ask AI Brain →
-          </button>
+          {canOpen("/ai-brain") && (
+            <button onClick={() => navigate("/ai-brain")} className="nx-btn-secondary shrink-0">
+              Ask AI Brain →
+            </button>
+          )}
         </div>
       )}
 
@@ -189,8 +216,10 @@ export default function OverviewPage() {
         {cards.map(({ label, value, sub, icon: Icon, to }) => (
           <div
             key={label}
-            onClick={() => navigate(to)}
-            className="nx-card p-4 flex items-start justify-between hover:border-[var(--accent)]/50 transition cursor-pointer"
+            onClick={canOpen(to) ? () => navigate(to) : undefined}
+            className={`nx-card p-4 flex items-start justify-between transition ${
+              canOpen(to) ? "hover:border-[var(--accent)]/50 cursor-pointer" : ""
+            }`}
           >
             <div>
               <div className="text-xs text-[var(--text-secondary)]">{label}</div>
@@ -204,7 +233,7 @@ export default function OverviewPage() {
         ))}
       </div>
 
-      {widgets.trendChart && (
+      {showWidget("trendChart") && (
         <div className="nx-card p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -250,7 +279,7 @@ export default function OverviewPage() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {widgets.upcomingPosts && (
+        {showWidget("upcomingPosts") && (
           <div className="nx-card p-5">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-medium flex items-center gap-2">
@@ -296,7 +325,7 @@ export default function OverviewPage() {
           </div>
         )}
 
-        {widgets.recentSignals && (
+        {showWidget("recentSignals") && (
           <div className="nx-card p-5">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-medium flex items-center gap-2">
@@ -331,27 +360,15 @@ export default function OverviewPage() {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <button onClick={() => navigate("/marketing/inbox")} className="nx-card p-3.5 flex items-center gap-3 hover:border-[var(--accent)]/50 cursor-pointer text-left">
-          <Inbox className="w-4 h-4 text-[var(--accent)]" />
-          <div>
-            <div className="text-xs font-medium">Unified Social Inbox</div>
-            <div className="text-[11px] text-[var(--text-muted)]">{kpis.unread_conversations} unread conversation(s)</div>
-          </div>
-        </button>
-        <button onClick={() => navigate("/operations/tickets")} className="nx-card p-3.5 flex items-center gap-3 hover:border-[var(--accent)]/50 cursor-pointer text-left">
-          <LifeBuoy className="w-4 h-4 text-amber-500" />
-          <div>
-            <div className="text-xs font-medium">Support Helpdesk</div>
-            <div className="text-[11px] text-[var(--text-muted)]">{kpis.open_tickets} open support ticket(s)</div>
-          </div>
-        </button>
-        <button onClick={() => navigate("/operations/tasks")} className="nx-card p-3.5 flex items-center gap-3 hover:border-[var(--accent)]/50 cursor-pointer text-left">
-          <CheckSquare className="w-4 h-4 text-emerald-500" />
-          <div>
-            <div className="text-xs font-medium">Team Tasks</div>
-            <div className="text-[11px] text-[var(--text-muted)]">{kpis.pending_tasks} pending task(s)</div>
-          </div>
-        </button>
+        {shortcuts.map(({ label, sub, icon: Icon, color, to }) => (
+          <button key={to} onClick={() => navigate(to)} className="nx-card p-3.5 flex items-center gap-3 hover:border-[var(--accent)]/50 cursor-pointer text-left">
+            <Icon className={`w-4 h-4 ${color}`} />
+            <div>
+              <div className="text-xs font-medium">{label}</div>
+              <div className="text-[11px] text-[var(--text-muted)]">{sub}</div>
+            </div>
+          </button>
+        ))}
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
+import { canOpenPage } from "../lib/access";
 import { apiRequest } from "../lib/api";
 
 const AuthContext = createContext(null);
@@ -103,12 +104,19 @@ export function AuthProvider({ children }) {
     setActiveWorkspace(null);
   }
 
+  // What the current user may do in the active workspace.
+  const permissions = activeWorkspace?.permissions || [];
+  const can = (permission) => permissions.includes(permission);
+  const canOpen = (path) => canOpenPage(permissions, path);
+
   return (
     <AuthContext.Provider
       value={{
         user,
         workspaces,
         activeWorkspace,
+        can,
+        canOpen,
         workspaceVersion,
         loading,
         login,

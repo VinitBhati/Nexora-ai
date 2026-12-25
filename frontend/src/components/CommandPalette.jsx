@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search, ArrowRight, Plus, X } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { CREATE_SHORTCUTS } from "../lib/access";
 import { apiRequest } from "../lib/api";
 
 const QUICK_ROUTES = [
@@ -21,6 +23,7 @@ export default function CommandPalette({ open, onClose }) {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const { can, canOpen } = useAuth();
 
   useEffect(() => {
     if (!open) {
@@ -48,8 +51,8 @@ export default function CommandPalette({ open, onClose }) {
 
   if (!open) return null;
 
-  const filteredRoutes = QUICK_ROUTES.filter((r) =>
-    r.label.toLowerCase().includes(query.toLowerCase())
+  const filteredRoutes = QUICK_ROUTES.filter(
+    (r) => canOpen(r.path) && r.label.toLowerCase().includes(query.toLowerCase())
   );
 
   function go(path) {
@@ -128,12 +131,7 @@ export default function CommandPalette({ open, onClose }) {
           </div>
 
           <div className="border-t border-[var(--border-subtle)] pt-2 flex flex-wrap gap-1.5 px-2 pb-1">
-            {[
-              { label: "New Post", path: "/studio" },
-              { label: "New Contact", path: "/crm/contacts" },
-              { label: "New Task", path: "/operations/tasks" },
-              { label: "New Ticket", path: "/operations/tickets" },
-            ].map((qa) => (
+            {CREATE_SHORTCUTS.filter((qa) => can(qa.permission)).map((qa) => (
               <button
                 key={qa.label}
                 onClick={() => go(qa.path)}

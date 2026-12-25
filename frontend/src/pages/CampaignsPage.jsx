@@ -5,7 +5,7 @@ import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
 
 export default function CampaignsPage() {
-  const { workspaceVersion } = useAuth();
+  const { workspaceVersion, can } = useAuth();
   const toast = useToast();
   const [campaigns, setCampaigns] = useState([]);
   const [showAdd, setShowAdd] = useState(false);
@@ -83,9 +83,11 @@ export default function CampaignsPage() {
                 </div>
                 <p className="text-xs text-[var(--text-secondary)] mt-1">{c.description || "No description"}</p>
               </div>
-              <button onClick={() => handleDelete(c.id)} className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer">
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              {can("campaigns.delete") && (
+                <button onClick={() => handleDelete(c.id)} className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-4 gap-2 pt-2 text-center">

@@ -89,7 +89,7 @@ Master/
         ├── App.jsx                     # BrowserRouter, ProtectedRoutes, Context providers
         ├── lib/
         │   ├── api.js                  # apiRequest() & apiUpload() attaching JWT + X-Workspace-Id
-        │   └── roles.js                # ROLE_RANK, hasMinRole(), isAdminRole()
+        │   └── access.js               # Page -> permission map, canOpenPage()
         ├── context/
         │   ├── AuthContext.jsx         # Auth state, login/logout, workspace state
         │   ├── ThemeContext.jsx        # Dark/light theme state
@@ -116,7 +116,7 @@ Master/
 2. **RBAC (`backend/app/security/`):**
    - `permissions.py` lists the permissions of each role. `scope.py` limits rows: owner, admin and manager see all rows, other roles see only rows assigned to them.
    - Login and `/api/auth/me` return a `permissions` list for each workspace.
-   - `frontend/src/lib/roles.js` still uses the older rank for the menu. It is not a security check.
+   - `frontend/src/lib/access.js` maps each page to a permission. The menu, routes, search and buttons use it only to hide things. The backend is the real security check.
 
 3. **Environment Variables (`backend/app/config.py` / `.env.example`):**
    - `SECRET_KEY`, `JWT_SECRET_KEY` (JWT access token expires in 12 hours)
@@ -192,7 +192,7 @@ Master/
   - `/operations/tickets` → `TicketsPage.jsx`
   - `/operations/email` → `EmailCenterPage.jsx`
   - `/operations/forms` → `FormsPage.jsx`
-  - `/operations/automation` → `AutomationPage.jsx` (Admin+ in sidebar via `minRole: "admin"`)
+  - `/operations/automation` → `AutomationPage.jsx` (only for Owner and Admin)
   - `/analytics` → `AnalyticsPage.jsx`
   - `/settings/integrations` → `IntegrationsPage.jsx`
   - `/settings/workspace` → `WorkspaceSettingsPage.jsx`

@@ -14,7 +14,7 @@ import { useToast } from "../context/ToastContext";
 import { apiRequest, getToken, getWorkspaceId } from "../lib/api";
 
 export default function AnalyticsPage() {
-  const { workspaceVersion } = useAuth();
+  const { workspaceVersion, can } = useAuth();
   const toast = useToast();
 
   const [overview, setOverview] = useState(null);
@@ -132,18 +132,20 @@ export default function AnalyticsPage() {
             </div>
           </div>
 
-          <form onSubmit={saveReport} className="flex gap-2 pt-2 border-t border-[var(--border-subtle)]">
-            <input
-              value={reportName}
-              onChange={(e) => setReportName(e.target.value)}
-              placeholder="Save current view as report..."
-              className="nx-input flex-1"
-            />
-            <button type="submit" className="nx-btn-primary inline-flex items-center gap-1.5">
-              <Save className="w-3.5 h-3.5" />
-              Save
-            </button>
-          </form>
+{can("reports.write") && (
+            <form onSubmit={saveReport} className="flex gap-2 pt-2 border-t border-[var(--border-subtle)]">
+              <input
+                value={reportName}
+                onChange={(e) => setReportName(e.target.value)}
+                placeholder="Save current view as report..."
+                className="nx-input flex-1"
+              />
+              <button type="submit" className="nx-btn-primary inline-flex items-center gap-1.5">
+                <Save className="w-3.5 h-3.5" />
+                Save
+              </button>
+            </form>
+)}
 
           {reports.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
