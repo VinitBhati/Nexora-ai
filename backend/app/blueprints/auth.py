@@ -15,6 +15,8 @@ from app.models import (
     WorkspaceInvitation,
     WorkspaceMember,
 )
+from app.security.decorators import require_permission
+from app.security.permissions import VALID_ROLES, has_permission, permissions_for
 from app.services.email_service import (
     send_email,
     send_password_reset_email,
@@ -22,10 +24,8 @@ from app.services.email_service import (
     send_workspace_invite_email,
 )
 from app.utils.auth_helpers import (
-    VALID_ROLES,
     get_current_user_id,
     log_audit_event,
-    require_workspace_role,
 )
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -93,7 +93,7 @@ def register():
             "email": user.email,
             "email_verified": user.email_verified,
         },
-        "workspace": {"id": ws.id, "name": ws.name, "role": "owner"},
+        "workspace": {"id": ws.id, "name": ws.name, "role": "owner", "permissions": permissions_for("owner")},
     }), 201
 
 
@@ -120,6 +120,7 @@ def login():
             "id": ws.id,
             "name": ws.name,
             "role": m.role,
+            "permissions": permissions_for(m.role),
             "industry": ws.industry,
             "brand_color": ws.brand_color,
             "plan": ws.plan,
@@ -164,6 +165,7 @@ def me():
                 "id": ws.id,
                 "name": ws.name,
                 "role": m.role,
+                "permissions": permissions_for(m.role),
                 "industry": ws.industry,
                 "timezone": ws.timezone,
                 "brand_color": ws.brand_color,
@@ -343,6 +345,7 @@ def create_workspace():
             "id": ws.id,
             "name": ws.name,
             "role": "owner",
+            "permissions": permissions_for("owner"),
             "industry": ws.industry,
             "timezone": ws.timezone,
             "brand_color": ws.brand_color,
@@ -351,7 +354,7 @@ def create_workspace():
 
 
 @auth_bp.patch("/workspace")
-@require_workspace_role("admin")
+@require_permission("workspace.manage")
 def update_workspace(ws_id, member):
     ws = Workspace.query.get(ws_id)
     if not ws:
@@ -375,15 +378,18 @@ def update_workspace(ws_id, member):
 
 
 @auth_bp.get("/workspace/members")
-@require_workspace_role("viewer")
-def list_workspace_members(ws_id, _member):
+@require_permission("members.read")
+def list_workspace_members(ws_id, member):
     rows = (
         db.session.query(WorkspaceMember, User)
         .join(User, WorkspaceMember.user_id == User.id)
         .filter(WorkspaceMember.workspace_id == ws_id)
         .all()
     )
-    invites = WorkspaceInvitation.query.filter_by(workspace_id=ws_id, status="pending").all()
+    # Managers need the member list to assign work, but only admins handle invitations.
+    invites = []
+    if has_permission(member.role, "members.manage"):
+        invites = WorkspaceInvitation.query.filter_by(workspace_id=ws_id, status="pending").all()
     return jsonify({
         "members": [
             {"id": m.id, "user_id": u.id, "name": u.name, "email": u.email, "role": m.role}
@@ -403,7 +409,7 @@ def list_workspace_members(ws_id, _member):
 
 
 @auth_bp.post("/workspace/invite")
-@require_workspace_role("admin")
+@require_permission("members.manage")
 def invite_member(ws_id, member):
     data = request.get_json(silent=True) or {}
     email = (data.get("email") or "").strip().lower()
@@ -431,7 +437,7 @@ def invite_member(ws_id, member):
 
 
 @auth_bp.patch("/workspace/members/<int:member_id>")
-@require_workspace_role("admin")
+@require_permission("members.manage")
 def update_member_role(ws_id, current_member, member_id):
     target = WorkspaceMember.query.filter_by(id=member_id, workspace_id=ws_id).first()
     if not target:
@@ -449,7 +455,7 @@ def update_member_role(ws_id, current_member, member_id):
 
 
 @auth_bp.delete("/workspace/members/<int:member_id>")
-@require_workspace_role("admin")
+@require_permission("members.manage")
 def remove_member(ws_id, current_member, member_id):
     target = WorkspaceMember.query.filter_by(id=member_id, workspace_id=ws_id).first()
     if not target:
@@ -496,7 +502,7 @@ def accept_invite():
 
 
 @auth_bp.get("/audit-logs")
-@require_workspace_role("admin")
+@require_permission("audit.read")
 def get_audit_logs(ws_id, _member):
     events = (
         AuditEvent.query.filter_by(workspace_id=ws_id)

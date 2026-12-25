@@ -23,6 +23,7 @@ def create_app(config_class=Config) -> Flask:
     from app.blueprints.operations import ops_bp
     from app.blueprints.social import social_bp
     from app.blueprints.tickets import tickets_bp
+    from app.security.scope import AccessError
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(social_bp)
@@ -35,6 +36,12 @@ def create_app(config_class=Config) -> Flask:
     app.register_blueprint(comm_bp)
     app.register_blueprint(ops_bp)
     app.register_blueprint(automation_bp)
+
+    # Turns access errors from app/security/scope.py into a clean JSON answer.
+    @app.errorhandler(AccessError)
+    def handle_access_error(err):
+        db.session.rollback()
+        return jsonify({"error": err.message}), err.status_code
 
     @app.get("/api/health")
     def health():

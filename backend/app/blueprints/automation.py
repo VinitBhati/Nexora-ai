@@ -3,7 +3,7 @@ from flask import Blueprint, jsonify, request
 from app.extensions import db
 from app.models import AutomationWorkflow, WorkflowExecution
 from app.services.automation_engine import trigger_workflows
-from app.utils.auth_helpers import require_workspace_role
+from app.security.decorators import require_permission
 
 automation_bp = Blueprint("automation", __name__, url_prefix="/api/automation")
 
@@ -24,7 +24,7 @@ def _serialize_workflow(w: AutomationWorkflow) -> dict:
 
 
 @automation_bp.get("/workflows")
-@require_workspace_role("viewer")
+@require_permission("automation.read")
 def list_workflows(ws_id, _member):
     items = AutomationWorkflow.query.filter_by(workspace_id=ws_id).order_by(AutomationWorkflow.created_at.desc()).all()
     logs = WorkflowExecution.query.filter_by(workspace_id=ws_id).order_by(WorkflowExecution.executed_at.desc()).limit(30).all()
@@ -45,7 +45,7 @@ def list_workflows(ws_id, _member):
 
 
 @automation_bp.post("/workflows")
-@require_workspace_role("admin")
+@require_permission("automation.manage")
 def create_workflow(ws_id, member):
     data = request.get_json(silent=True) or {}
     name = (data.get("name") or "").strip()
@@ -69,7 +69,7 @@ def create_workflow(ws_id, member):
 
 
 @automation_bp.patch("/workflows/<int:wf_id>/toggle")
-@require_workspace_role("admin")
+@require_permission("automation.manage")
 def toggle_workflow(ws_id, _member, wf_id):
     wf = AutomationWorkflow.query.filter_by(id=wf_id, workspace_id=ws_id).first()
     if not wf:
@@ -80,7 +80,7 @@ def toggle_workflow(ws_id, _member, wf_id):
 
 
 @automation_bp.post("/workflows/<int:wf_id>/test")
-@require_workspace_role("admin")
+@require_permission("automation.manage")
 def test_workflow(ws_id, member, wf_id):
     wf = AutomationWorkflow.query.filter_by(id=wf_id, workspace_id=ws_id).first()
     if not wf:
@@ -95,7 +95,7 @@ def test_workflow(ws_id, member, wf_id):
 
 
 @automation_bp.delete("/workflows/<int:wf_id>")
-@require_workspace_role("admin")
+@require_permission("automation.manage")
 def delete_workflow(ws_id, _member, wf_id):
     wf = AutomationWorkflow.query.filter_by(id=wf_id, workspace_id=ws_id).first()
     if not wf:

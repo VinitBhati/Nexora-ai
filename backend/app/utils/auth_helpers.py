@@ -1,23 +1,8 @@
-"""Authentication, workspace authorization, and audit logging helpers."""
-from functools import wraps
-from flask import jsonify, request
-from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
+"""Current user, active workspace, and audit logging helpers."""
+from flask import request
+from flask_jwt_extended import get_jwt_identity
 from app.extensions import db
 from app.models import AuditEvent, WorkspaceMember
-
-
-ROLE_RANK = {
-    "viewer": 1,
-    "analyst": 2,
-    "support_agent": 3,
-    "sales_rep": 3,
-    "editor": 4,
-    "manager": 5,
-    "admin": 6,
-    "owner": 7,
-}
-
-VALID_ROLES = set(ROLE_RANK.keys())
 
 
 def get_current_user_id() -> int:
@@ -36,27 +21,6 @@ def get_active_workspace_id(user_id: int) -> int | None:
             return None
     first = WorkspaceMember.query.filter_by(user_id=user_id).first()
     return first.workspace_id if first else None
-
-
-def require_workspace_role(min_role: str = "viewer"):
-    """Decorator ensuring authenticated user belongs to the active workspace with min_role."""
-
-    def decorator(fn):
-        @wraps(fn)
-        def wrapper(*args, **kwargs):
-            verify_jwt_in_request()
-            user_id = get_current_user_id()
-            ws_id = get_active_workspace_id(user_id)
-            if not ws_id:
-                return jsonify({"error": "No accessible workspace found"}), 403
-            member = WorkspaceMember.query.filter_by(workspace_id=ws_id, user_id=user_id).first()
-            if not member or ROLE_RANK.get(member.role, 0) < ROLE_RANK.get(min_role, 1):
-                return jsonify({"error": f"Requires {min_role} role or higher"}), 403
-            return fn(ws_id, member, *args, **kwargs)
-
-        return wrapper
-
-    return decorator
 
 
 def log_audit_event(

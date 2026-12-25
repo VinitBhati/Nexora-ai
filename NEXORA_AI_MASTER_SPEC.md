@@ -47,7 +47,8 @@ Master/
 │       ├── models.py                # 32 SQLAlchemy ORM models
 │       ├── seed.py                  # Idempotent demo data seeder (demo@nexora.ai / nexora123)
 │       ├── utils/
-│       │   └── auth_helpers.py      # ROLE_RANK, require_workspace_role(), log_audit_event()
+│       │   └── auth_helpers.py      # Current user, active workspace, log_audit_event()
+│       ├── security/                # Role permissions, route decorator, own-row filters (see README.md inside)
 │       ├── services/
 │       │   ├── ai_service.py        # Content gen, rewrite, smart reply, sentiment, lead scoring, ticket triage, AI Brain
 │       │   ├── automation_engine.py # Rule evaluator & action executor (tasks, notifications, owner assignment)
@@ -109,7 +110,7 @@ Master/
 
 ## 4. Database Schema (`backend/app/models.py`)
 
-All tenant-owned tables carry `workspace_id` (indexed) and are enforced at the backend API layer via `@require_workspace_role`.
+All tenant-owned tables carry `workspace_id` (indexed) and are enforced at the backend API layer via `@require_permission`.
 
 ### Core Auth & Tenancy
 - **`User`** (`users`): `id`, `name`, `email` (unique), `password_hash`, `email_verified`, `email_verified_at`, `is_active`, `created_at`, `updated_at`
@@ -155,9 +156,8 @@ All tenant-owned tables carry `workspace_id` (indexed) and are enforced at the b
 
 ## 5. Security, RBAC & Multi-Tenancy
 
-1. **Workspace Isolation:** Every workspace-scoped API endpoint uses `@require_workspace_role(min_role)`. It verifies the JWT, reads `X-Workspace-Id` (or query param `workspace_id`, or first membership), checks `WorkspaceMember`, and rejects unauthorized cross-workspace access with `403`.
-2. **Role Hierarchy (`ROLE_RANK` in `auth_helpers.py`):**
-   `viewer (1) < analyst (2) < support_agent (3) = sales_rep (3) < editor (4) < manager (5) < admin (6) < owner (7)`
+1. **Workspace Isolation:** Every workspace-scoped API endpoint uses `@require_permission("module.action")`. It verifies the JWT, reads `X-Workspace-Id` (or query param `workspace_id`, or first membership), checks `WorkspaceMember`, and rejects unauthorized cross-workspace access with `403`.
+2. **Role permissions (`backend/app/security/permissions.py`):** each role has its own list of permissions, not a rank. Owner, admin and manager see all rows. Other roles see only rows assigned to them (`security/scope.py`).
 3. **JWT Purpose Validation:**
    - `/api/auth/verify-email` rejects tokens whose `purpose` claim is not `None` or `"verify"`.
    - `/api/auth/reset-password` strictly requires `purpose == "reset"`.

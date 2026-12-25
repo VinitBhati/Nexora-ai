@@ -3,7 +3,7 @@ from datetime import date
 from flask import Blueprint, jsonify, request
 from app.extensions import db
 from app.models import Campaign, Lead, Post
-from app.utils.auth_helpers import require_workspace_role
+from app.security.decorators import require_permission
 
 campaigns_bp = Blueprint("campaigns", __name__, url_prefix="/api/campaigns")
 
@@ -37,14 +37,14 @@ def _serialize_campaign(c: Campaign) -> dict:
 
 
 @campaigns_bp.get("")
-@require_workspace_role("viewer")
+@require_permission("campaigns.read")
 def list_campaigns(ws_id, _member):
     campaigns = Campaign.query.filter_by(workspace_id=ws_id).order_by(Campaign.created_at.desc()).all()
     return jsonify({"campaigns": [_serialize_campaign(c) for c in campaigns]})
 
 
 @campaigns_bp.post("")
-@require_workspace_role("editor")
+@require_permission("campaigns.write")
 def create_campaign(ws_id, member):
     data = request.get_json(silent=True) or {}
     name = (data.get("name") or "").strip()
@@ -69,7 +69,7 @@ def create_campaign(ws_id, member):
 
 
 @campaigns_bp.patch("/<int:campaign_id>")
-@require_workspace_role("editor")
+@require_permission("campaigns.write")
 def update_campaign(ws_id, _member, campaign_id):
     c = Campaign.query.filter_by(id=campaign_id, workspace_id=ws_id).first()
     if not c:
@@ -85,7 +85,7 @@ def update_campaign(ws_id, _member, campaign_id):
 
 
 @campaigns_bp.delete("/<int:campaign_id>")
-@require_workspace_role("admin")
+@require_permission("campaigns.delete")
 def delete_campaign(ws_id, _member, campaign_id):
     c = Campaign.query.filter_by(id=campaign_id, workspace_id=ws_id).first()
     if not c:

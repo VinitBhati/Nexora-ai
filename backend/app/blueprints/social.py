@@ -5,7 +5,9 @@ from flask import Blueprint, jsonify, request
 from app.extensions import db
 from app.models import Post, PostTarget, SocialAccount
 from app.services.social_adapter import get_social_adapter
-from app.utils.auth_helpers import log_audit_event, require_workspace_role
+from app.security.decorators import require_permission
+from app.security.scope import resolve_campaign_id
+from app.utils.auth_helpers import log_audit_event
 
 social_bp = Blueprint("social", __name__, url_prefix="/api/social")
 
@@ -43,7 +45,7 @@ def _serialize_post(post: Post) -> dict:
 
 
 @social_bp.get("/accounts")
-@require_workspace_role("viewer")
+@require_permission("social_accounts.read")
 def list_accounts(ws_id, _member):
     accounts = SocialAccount.query.filter_by(workspace_id=ws_id).all()
     return jsonify({
@@ -63,7 +65,7 @@ def list_accounts(ws_id, _member):
 
 
 @social_bp.post("/accounts/connect-demo")
-@require_workspace_role("admin")
+@require_permission("social_accounts.manage")
 def connect_demo_account(ws_id, member):
     data = request.get_json(silent=True) or {}
     platform = (data.get("platform") or "linkedin").lower()
@@ -96,7 +98,7 @@ def connect_demo_account(ws_id, member):
 
 
 @social_bp.delete("/accounts/<int:account_id>")
-@require_workspace_role("admin")
+@require_permission("social_accounts.manage")
 def disconnect_account(ws_id, member, account_id):
     acc = SocialAccount.query.filter_by(id=account_id, workspace_id=ws_id).first()
     if not acc:
@@ -108,7 +110,7 @@ def disconnect_account(ws_id, member, account_id):
 
 
 @social_bp.get("/posts")
-@require_workspace_role("viewer")
+@require_permission("content.read")
 def list_posts(ws_id, _member):
     status = request.args.get("status")
     campaign_id = request.args.get("campaign_id")
@@ -122,7 +124,7 @@ def list_posts(ws_id, _member):
 
 
 @social_bp.post("/posts")
-@require_workspace_role("editor")
+@require_permission("content.write")
 def create_post(ws_id, member):
     data = request.get_json(silent=True) or {}
     title = (data.get("title") or "").strip() or "Untitled Post"
@@ -138,7 +140,7 @@ def create_post(ws_id, member):
     post = Post(
         workspace_id=ws_id,
         created_by=member.user_id,
-        campaign_id=int(data["campaign_id"]) if data.get("campaign_id") else None,
+        campaign_id=resolve_campaign_id(ws_id, data.get("campaign_id")),
         title=title,
         body=body,
         media_urls=data.get("media_urls") or [],
@@ -176,7 +178,7 @@ def create_post(ws_id, member):
 
 
 @social_bp.patch("/posts/<int:post_id>")
-@require_workspace_role("editor")
+@require_permission("content.write")
 def update_post(ws_id, _member, post_id):
     post = Post.query.filter_by(id=post_id, workspace_id=ws_id).first()
     if not post:
@@ -190,7 +192,7 @@ def update_post(ws_id, _member, post_id):
     if "media_urls" in data:
         post.media_urls = data["media_urls"] or []
     if "campaign_id" in data:
-        post.campaign_id = int(data["campaign_id"]) if data["campaign_id"] else None
+        post.campaign_id = resolve_campaign_id(ws_id, data["campaign_id"])
     if "scheduled_at" in data:
         raw = data["scheduled_at"]
         post.scheduled_at = datetime.fromisoformat(raw.replace("Z", "+00:00")) if raw else None
@@ -202,7 +204,7 @@ def update_post(ws_id, _member, post_id):
 
 
 @social_bp.delete("/posts/<int:post_id>")
-@require_workspace_role("editor")
+@require_permission("content.write")
 def delete_post(ws_id, _member, post_id):
     post = Post.query.filter_by(id=post_id, workspace_id=ws_id).first()
     if not post:
@@ -213,7 +215,7 @@ def delete_post(ws_id, _member, post_id):
 
 
 @social_bp.post("/posts/<int:post_id>/publish")
-@require_workspace_role("editor")
+@require_permission("content.write")
 def publish_now(ws_id, _member, post_id):
     post = Post.query.filter_by(id=post_id, workspace_id=ws_id).first()
     if not post:
@@ -237,7 +239,7 @@ def publish_now(ws_id, _member, post_id):
 
 
 @social_bp.post("/posts/run-scheduled")
-@require_workspace_role("editor")
+@require_permission("content.write")
 def run_scheduled_posts(ws_id, _member):
     """Publish all scheduled posts whose scheduled_at <= now."""
     now = datetime.now(timezone.utc)

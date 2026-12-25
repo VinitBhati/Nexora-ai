@@ -5,7 +5,8 @@ from flask import Blueprint, jsonify, request
 from app.extensions import db
 from app.models import SupportTicket, TicketComment, User
 from app.services.ai_service import triage_ticket
-from app.utils.auth_helpers import require_workspace_role
+from app.security.decorators import require_permission
+from app.security.scope import find_visible, resolve_assignee, resolve_contact_id, scoped_query
 
 tickets_bp = Blueprint("tickets", __name__, url_prefix="/api/tickets")
 
@@ -43,11 +44,11 @@ def _serialize_ticket(t: SupportTicket, include_comments: bool = False) -> dict:
 
 
 @tickets_bp.get("")
-@require_workspace_role("viewer")
-def list_tickets(ws_id, _member):
+@require_permission("tickets.read")
+def list_tickets(ws_id, member):
     status = request.args.get("status")
     priority = request.args.get("priority")
-    query = SupportTicket.query.filter_by(workspace_id=ws_id)
+    query = scoped_query(SupportTicket, ws_id, member)
     if status:
         query = query.filter_by(status=status)
     if priority:
@@ -57,7 +58,7 @@ def list_tickets(ws_id, _member):
 
 
 @tickets_bp.post("")
-@require_workspace_role("editor")
+@require_permission("tickets.write")
 def create_ticket(ws_id, member):
     data = request.get_json(silent=True) or {}
     subject = (data.get("subject") or "").strip()
@@ -72,7 +73,7 @@ def create_ticket(ws_id, member):
     t = SupportTicket(
         workspace_id=ws_id,
         ticket_code=code,
-        contact_id=int(data["contact_id"]) if data.get("contact_id") else None,
+        contact_id=resolve_contact_id(ws_id, member, data.get("contact_id")),
         subject=subject,
         description=description,
         category=data.get("category") or ai_info["category"],
@@ -89,22 +90,24 @@ def create_ticket(ws_id, member):
 
 
 @tickets_bp.get("/<int:ticket_id>")
-@require_workspace_role("viewer")
-def get_ticket(ws_id, _member, ticket_id):
-    t = SupportTicket.query.filter_by(id=ticket_id, workspace_id=ws_id).first()
+@require_permission("tickets.read")
+def get_ticket(ws_id, member, ticket_id):
+    t = find_visible(SupportTicket, ws_id, member, ticket_id)
     if not t:
         return jsonify({"error": "Ticket not found"}), 404
     return jsonify({"ticket": _serialize_ticket(t, include_comments=True)})
 
 
 @tickets_bp.patch("/<int:ticket_id>")
-@require_workspace_role("editor")
-def update_ticket(ws_id, _member, ticket_id):
-    t = SupportTicket.query.filter_by(id=ticket_id, workspace_id=ws_id).first()
+@require_permission("tickets.write")
+def update_ticket(ws_id, member, ticket_id):
+    t = find_visible(SupportTicket, ws_id, member, ticket_id)
     if not t:
         return jsonify({"error": "Ticket not found"}), 404
     data = request.get_json(silent=True) or {}
-    for field in ("status", "priority", "category", "resolution_notes", "assigned_to"):
+    if "assigned_to" in data:
+        t.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"])
+    for field in ("status", "priority", "category", "resolution_notes"):
         if field in data:
             setattr(t, field, data[field])
     db.session.commit()
@@ -112,9 +115,9 @@ def update_ticket(ws_id, _member, ticket_id):
 
 
 @tickets_bp.post("/<int:ticket_id>/comments")
-@require_workspace_role("editor")
+@require_permission("tickets.write")
 def add_comment(ws_id, member, ticket_id):
-    t = SupportTicket.query.filter_by(id=ticket_id, workspace_id=ws_id).first()
+    t = find_visible(SupportTicket, ws_id, member, ticket_id)
     if not t:
         return jsonify({"error": "Ticket not found"}), 404
     data = request.get_json(silent=True) or {}

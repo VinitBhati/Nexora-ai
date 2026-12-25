@@ -5,7 +5,8 @@ from app.extensions import db
 from app.models import Contact, EmailLog, EmailTemplate, Form, FormSubmission, Lead, PipelineStage
 from app.services.automation_engine import trigger_workflows
 from app.services.email_service import send_email
-from app.utils.auth_helpers import require_workspace_role
+from app.security.decorators import require_permission
+from app.security.scope import resolve_contact_id, scoped_query
 
 comm_bp = Blueprint("communications", __name__, url_prefix="/api")
 
@@ -16,7 +17,7 @@ def _slugify(name: str) -> str:
 
 
 @comm_bp.get("/email/templates")
-@require_workspace_role("viewer")
+@require_permission("email.read")
 def list_templates(ws_id, _member):
     items = EmailTemplate.query.filter_by(workspace_id=ws_id).order_by(EmailTemplate.created_at.desc()).all()
     return jsonify({
@@ -35,7 +36,7 @@ def list_templates(ws_id, _member):
 
 
 @comm_bp.post("/email/templates")
-@require_workspace_role("editor")
+@require_permission("email.templates")
 def create_template(ws_id, member):
     data = request.get_json(silent=True) or {}
     name = (data.get("name") or "").strip()
@@ -57,9 +58,9 @@ def create_template(ws_id, member):
 
 
 @comm_bp.get("/email/logs")
-@require_workspace_role("viewer")
-def list_email_logs(ws_id, _member):
-    logs = EmailLog.query.filter_by(workspace_id=ws_id).order_by(EmailLog.created_at.desc()).limit(50).all()
+@require_permission("email.read")
+def list_email_logs(ws_id, member):
+    logs = scoped_query(EmailLog, ws_id, member).order_by(EmailLog.created_at.desc()).limit(50).all()
     return jsonify({
         "logs": [
             {
@@ -77,7 +78,7 @@ def list_email_logs(ws_id, _member):
 
 
 @comm_bp.post("/email/send")
-@require_workspace_role("editor")
+@require_permission("email.send")
 def send_crm_email(ws_id, member):
     data = request.get_json(silent=True) or {}
     to_email = (data.get("to_email") or "").strip()
@@ -86,10 +87,11 @@ def send_crm_email(ws_id, member):
     if not to_email or not subject or not body_html:
         return jsonify({"error": "to_email, subject, and body_html are required"}), 400
 
+    contact_id = resolve_contact_id(ws_id, member, data.get("contact_id"))
     ok = send_email(to_email, subject, body_html)
     log = EmailLog(
         workspace_id=ws_id,
-        contact_id=int(data["contact_id"]) if data.get("contact_id") else None,
+        contact_id=contact_id,
         template_id=int(data["template_id"]) if data.get("template_id") else None,
         to_email=to_email,
         subject=subject,
@@ -105,7 +107,7 @@ def send_crm_email(ws_id, member):
 # --- Lead Capture Forms ---
 
 @comm_bp.get("/forms")
-@require_workspace_role("viewer")
+@require_permission("forms.read")
 def list_forms(ws_id, _member):
     forms = Form.query.filter_by(workspace_id=ws_id).order_by(Form.created_at.desc()).all()
     return jsonify({
@@ -126,7 +128,7 @@ def list_forms(ws_id, _member):
 
 
 @comm_bp.post("/forms")
-@require_workspace_role("editor")
+@require_permission("forms.write")
 def create_form(ws_id, member):
     data = request.get_json(silent=True) or {}
     name = (data.get("name") or "").strip()
@@ -151,7 +153,7 @@ def create_form(ws_id, member):
 
 
 @comm_bp.get("/forms/<int:form_id>/submissions")
-@require_workspace_role("viewer")
+@require_permission("forms.submissions")
 def list_form_submissions(ws_id, _member, form_id):
     subs = FormSubmission.query.filter_by(workspace_id=ws_id, form_id=form_id).order_by(FormSubmission.created_at.desc()).all()
     return jsonify({
@@ -197,6 +199,7 @@ def submit_public_form(slug):
             title=f"{full_name} — {f.name}",
             estimated_value=1000.0,
             source="web_form",
+            assigned_to=contact.assigned_to,
             status="open",
         )
         db.session.add(lead)
@@ -209,7 +212,7 @@ def submit_public_form(slug):
     trigger_workflows(
         f.workspace_id,
         "lead_created",
-        {"contact_id": contact.id, "contact_name": contact.full_name, "lead_id": lead_id, "lead_score": contact.lead_score, "source": "web_form"},
+        {"contact_id": contact.id, "contact_name": contact.full_name, "lead_id": lead_id, "lead_score": contact.lead_score, "source": "web_form", "assigned_to": contact.assigned_to},
     )
     db.session.commit()
     return jsonify({"message": "Thank you! Your submission has been received.", "submission_id": sub.id}), 201

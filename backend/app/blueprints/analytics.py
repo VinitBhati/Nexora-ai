@@ -17,27 +17,54 @@ from app.models import (
     SupportTicket,
     Task,
 )
-from app.utils.auth_helpers import require_workspace_role
+from app.security.decorators import require_permission
+from app.security.permissions import has_permission
+from app.security.scope import visible_rows
 
 analytics_bp = Blueprint("analytics", __name__, url_prefix="/api/analytics")
 
 
+def _build_summary(role, open_leads, pipeline_value, qualified, top_contact, pending_tasks, unread, open_tickets) -> str:
+    """One short text for the dashboard, using only the parts this role works with."""
+    totals = has_permission(role, "totals.read")
+    parts = []
+    if totals or has_permission(role, "leads.read"):
+        parts.append(
+            f"You have {open_leads} active opportunities worth ${pipeline_value:,.0f} and {qualified} qualified leads."
+        )
+    if top_contact:
+        parts.append(f"Top priority contact: {top_contact.full_name} (score {top_contact.lead_score}/100).")
+    if has_permission(role, "tickets.read") and not has_permission(role, "leads.read"):
+        parts.append(f"You have {open_tickets} open support ticket(s).")
+    if totals or has_permission(role, "inbox.read"):
+        parts.append(f"{pending_tasks} pending task(s) and {unread} unread inbox message(s) need attention.")
+    else:
+        parts.append(f"{pending_tasks} pending task(s) need attention.")
+    return " ".join(parts)
+
+
 @analytics_bp.get("/overview")
-@require_workspace_role("viewer")
-def overview(ws_id, _member):
+@require_permission("dashboard.read")
+def overview(ws_id, member):
+    """Dashboard. Numbers cover only what this user may see.
+
+    Customer names and messages need "contacts.read". Analysts and viewers get totals only.
+    """
+    can_see_customers = has_permission(member.role, "contacts.read")
+    can_see_content = has_permission(member.role, "content.read")
+
     days = int(request.args.get("days", 14))
     platform_filter = (request.args.get("platform") or "").strip().lower()
     campaign_id = request.args.get("campaign_id")
 
     cutoff = date.today() - timedelta(days=max(1, days - 1))
 
-    post_query = Post.query.filter_by(workspace_id=ws_id)
-    lead_query = Lead.query.filter_by(workspace_id=ws_id)
+    posts_all = visible_rows(Post, ws_id, member, "content.read")
+    all_leads = visible_rows(Lead, ws_id, member, "leads.read")
     if campaign_id:
-        post_query = post_query.filter_by(campaign_id=int(campaign_id))
-        lead_query = lead_query.filter_by(campaign_id=int(campaign_id))
+        posts_all = [p for p in posts_all if p.campaign_id == int(campaign_id)]
+        all_leads = [l for l in all_leads if l.campaign_id == int(campaign_id)]
 
-    posts_all = post_query.all()
     if platform_filter:
         posts_all = [
             p for p in posts_all
@@ -47,57 +74,52 @@ def overview(ws_id, _member):
     scheduled_count = sum(1 for p in posts_all if p.status == "scheduled")
     published_count = sum(1 for p in posts_all if p.status == "published")
 
-    contacts_count = Contact.query.filter_by(workspace_id=ws_id).count()
-    qualified_count = Contact.query.filter_by(workspace_id=ws_id, lifecycle_stage="qualified").count()
-    all_leads = lead_query.all()
+    contacts = visible_rows(Contact, ws_id, member, "contacts.read")
+    contacts_count = len(contacts)
+    qualified_count = sum(1 for c in contacts if c.lifecycle_stage == "qualified")
     open_leads = [l for l in all_leads if l.status == "open"]
     won_leads = [l for l in all_leads if l.status == "won"]
     pipeline_value = sum((l.estimated_value or 0) for l in open_leads)
     won_revenue = sum((l.estimated_value or 0) for l in won_leads)
 
-    daily = (
-        AnalyticsDaily.query.filter(
-            AnalyticsDaily.workspace_id == ws_id,
-            AnalyticsDaily.metric_date >= cutoff,
+    daily = []
+    if can_see_content or has_permission(member.role, "totals.read"):
+        daily = (
+            AnalyticsDaily.query.filter(
+                AnalyticsDaily.workspace_id == ws_id,
+                AnalyticsDaily.metric_date >= cutoff,
+            )
+            .order_by(AnalyticsDaily.metric_date.asc())
+            .all()
         )
-        .order_by(AnalyticsDaily.metric_date.asc())
-        .all()
-    )
     total_engagements = sum(d.engagements for d in daily)
     total_impressions = sum(d.impressions for d in daily)
 
-    recent_interactions = (
-        Interaction.query.filter_by(workspace_id=ws_id)
-        .order_by(Interaction.occurred_at.desc())
-        .limit(6)
-        .all()
-    )
+    interactions = visible_rows(Interaction, ws_id, member, "contacts.read")
+    recent_interactions = []
+    if can_see_customers:
+        recent_interactions = sorted(interactions, key=lambda ix: ix.occurred_at, reverse=True)[:6]
 
-    upcoming_posts = (
-        Post.query.filter_by(workspace_id=ws_id, status="scheduled")
-        .order_by(Post.scheduled_at.asc())
-        .limit(5)
-        .all()
-    )
+    upcoming_posts = []
+    if can_see_content:
+        upcoming_posts = (
+            Post.query.filter_by(workspace_id=ws_id, status="scheduled")
+            .order_by(Post.scheduled_at.asc())
+            .limit(5)
+            .all()
+        )
 
-    open_tickets = SupportTicket.query.filter(
-        SupportTicket.workspace_id == ws_id,
-        SupportTicket.status.in_(["open", "in_progress"]),
-    ).count()
-    pending_tasks = Task.query.filter(
-        Task.workspace_id == ws_id,
-        Task.status != "done",
-    ).count()
-    unread_conversations = sum(
-        (c.unread_count or 0) for c in Conversation.query.filter_by(workspace_id=ws_id).all()
-    )
+    tickets = visible_rows(SupportTicket, ws_id, member, "tickets.read")
+    tasks = visible_rows(Task, ws_id, member, "tasks.read")
+    conversations = visible_rows(Conversation, ws_id, member, "inbox.read")
+    open_tickets = sum(1 for t in tickets if t.status in ("open", "in_progress"))
+    pending_tasks = sum(1 for t in tasks if t.status != "done")
+    unread_conversations = sum((c.unread_count or 0) for c in conversations)
 
-    top_contact = Contact.query.filter_by(workspace_id=ws_id).order_by(Contact.lead_score.desc()).first()
-    ai_summary = (
-        f"You have {len(open_leads)} active opportunities worth ${pipeline_value:,.0f} and "
-        f"{qualified_count} qualified leads. "
-        + (f"Top priority contact: {top_contact.full_name} (score {top_contact.lead_score}/100). " if top_contact else "")
-        + f"{pending_tasks} pending task(s) and {unread_conversations} unread inbox message(s) need attention."
+    top_contact = max(contacts, key=lambda c: c.lead_score or 0, default=None) if can_see_customers else None
+    ai_summary = _build_summary(
+        member.role, len(open_leads), pipeline_value, qualified_count, top_contact,
+        pending_tasks, unread_conversations, open_tickets,
     )
 
     conversion_rate = round((len(won_leads) / len(all_leads) * 100), 1) if all_leads else 0.0
@@ -156,7 +178,7 @@ def overview(ws_id, _member):
             for p in upcoming_posts
         ],
         "funnel": [
-            {"stage": "Interactions", "count": Interaction.query.filter_by(workspace_id=ws_id).count()},
+            {"stage": "Interactions", "count": len(interactions)},
             {"stage": "Contacts", "count": contacts_count},
             {"stage": "Active Leads", "count": len(all_leads)},
             {"stage": "Won", "count": len(won_leads)},
@@ -165,7 +187,7 @@ def overview(ws_id, _member):
 
 
 @analytics_bp.get("/modules")
-@require_workspace_role("viewer")
+@require_permission("analytics.read")
 def module_analytics(ws_id, _member):
     campaigns = Campaign.query.filter_by(workspace_id=ws_id).all()
     leads = Lead.query.filter_by(workspace_id=ws_id).all()
@@ -209,7 +231,7 @@ def module_analytics(ws_id, _member):
 
 
 @analytics_bp.get("/export")
-@require_workspace_role("viewer")
+@require_permission("analytics.read")
 def export_analytics_csv(ws_id, _member):
     daily = AnalyticsDaily.query.filter_by(workspace_id=ws_id).order_by(AnalyticsDaily.metric_date.asc()).all()
     buf = io.StringIO()
@@ -225,7 +247,7 @@ def export_analytics_csv(ws_id, _member):
 
 
 @analytics_bp.get("/reports")
-@require_workspace_role("viewer")
+@require_permission("analytics.read")
 def list_reports(ws_id, _member):
     reports = Report.query.filter_by(workspace_id=ws_id).order_by(Report.created_at.desc()).all()
     return jsonify({
@@ -237,7 +259,7 @@ def list_reports(ws_id, _member):
 
 
 @analytics_bp.post("/reports")
-@require_workspace_role("editor")
+@require_permission("reports.write")
 def save_report(ws_id, member):
     data = request.get_json(silent=True) or {}
     name = (data.get("name") or "").strip()

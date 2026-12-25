@@ -62,7 +62,8 @@ Master/
 │       ├── models.py                   # All 32 SQLAlchemy ORM models
 │       ├── seed.py                     # Idempotent demo workspace & data seeder
 │       ├── utils/
-│       │   └── auth_helpers.py         # JWT helpers, workspace resolution, RBAC decorator, audit logs
+│       │   └── auth_helpers.py         # Current user, workspace resolution, audit logs
+│       ├── security/                   # Role permissions, route decorator, own-row filters
 │       ├── blueprints/                 # 11 modular REST API route blueprints
 │       │   ├── auth.py                 # /api/auth
 │       │   ├── analytics.py            # /api/analytics
@@ -108,19 +109,14 @@ Master/
    - Frontend (`frontend/src/lib/api.js`) reads `nexora_token` and `nexora_workspace_id` from `localStorage` and sends:
      - `Authorization: Bearer <jwt>`
      - `X-Workspace-Id: <workspace_id>`
-   - Flask (`backend/app/utils/auth_helpers.py`) protects routes with `@require_workspace_role(min_role="viewer")`.
+   - Flask (`backend/app/security/decorators.py`) protects routes with `@require_permission("module.action")`.
    - `get_active_workspace_id(user_id)` resolves `X-Workspace-Id` header (or `workspace_id` query param, or the user's first `WorkspaceMember` row) and verifies membership.
    - Nearly every business table has a `workspace_id` foreign key so workspaces are strictly isolated.
 
-2. **RBAC Role Hierarchy (`ROLE_RANK` in both `auth_helpers.py` and `roles.js`):**
-   - `viewer`: `1`
-   - `analyst`: `2`
-   - `support_agent`: `3`
-   - `sales_rep`: `3`
-   - `editor`: `4`
-   - `manager`: `5`
-   - `admin`: `6`
-   - `owner`: `7`
+2. **RBAC (`backend/app/security/`):**
+   - `permissions.py` lists the permissions of each role. `scope.py` limits rows: owner, admin and manager see all rows, other roles see only rows assigned to them.
+   - Login and `/api/auth/me` return a `permissions` list for each workspace.
+   - `frontend/src/lib/roles.js` still uses the older rank for the menu. It is not a security check.
 
 3. **Environment Variables (`backend/app/config.py` / `.env.example`):**
    - `SECRET_KEY`, `JWT_SECRET_KEY` (JWT access token expires in 12 hours)

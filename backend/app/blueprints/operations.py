@@ -17,7 +17,16 @@ from app.models import (
     SupportTicket,
     Task,
 )
-from app.utils.auth_helpers import require_workspace_role
+from app.security.decorators import require_permission
+from app.security.permissions import has_permission
+from app.security.scope import (
+    find_visible,
+    notifications_query,
+    resolve_assignee,
+    resolve_campaign_id,
+    resolve_contact_id,
+    scoped_query,
+)
 
 ops_bp = Blueprint("operations", __name__, url_prefix="/api")
 
@@ -27,10 +36,10 @@ ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp", "svg", "mp4", "pdf", 
 # --- Tasks ---
 
 @ops_bp.get("/tasks")
-@require_workspace_role("viewer")
-def list_tasks(ws_id, _member):
+@require_permission("tasks.read")
+def list_tasks(ws_id, member):
     status = request.args.get("status")
-    query = Task.query.filter_by(workspace_id=ws_id)
+    query = scoped_query(Task, ws_id, member)
     if status:
         query = query.filter_by(status=status)
     tasks = query.order_by(Task.created_at.desc()).all()
@@ -54,12 +63,16 @@ def list_tasks(ws_id, _member):
 
 
 @ops_bp.post("/tasks")
-@require_workspace_role("editor")
+@require_permission("tasks.write")
 def create_task(ws_id, member):
     data = request.get_json(silent=True) or {}
     title = (data.get("title") or "").strip()
     if not title:
         return jsonify({"error": "Task title is required"}), 400
+    assigned_to = member.user_id
+    if data.get("assigned_to"):
+        assigned_to = resolve_assignee(ws_id, member, data["assigned_to"])
+
     t = Task(
         workspace_id=ws_id,
         title=title,
@@ -67,10 +80,10 @@ def create_task(ws_id, member):
         status=data.get("status") or "todo",
         priority=data.get("priority") or "medium",
         due_date=date.fromisoformat(data["due_date"]) if data.get("due_date") else None,
-        assigned_to=data.get("assigned_to") or member.user_id,
+        assigned_to=assigned_to,
         created_by=member.user_id,
-        contact_id=int(data["contact_id"]) if data.get("contact_id") else None,
-        campaign_id=int(data["campaign_id"]) if data.get("campaign_id") else None,
+        contact_id=resolve_contact_id(ws_id, member, data.get("contact_id")),
+        campaign_id=resolve_campaign_id(ws_id, data.get("campaign_id")),
     )
     db.session.add(t)
     db.session.commit()
@@ -78,13 +91,15 @@ def create_task(ws_id, member):
 
 
 @ops_bp.patch("/tasks/<int:task_id>")
-@require_workspace_role("editor")
-def update_task(ws_id, _member, task_id):
-    t = Task.query.filter_by(id=task_id, workspace_id=ws_id).first()
+@require_permission("tasks.write")
+def update_task(ws_id, member, task_id):
+    t = find_visible(Task, ws_id, member, task_id)
     if not t:
         return jsonify({"error": "Task not found"}), 404
     data = request.get_json(silent=True) or {}
-    for field in ("title", "description", "status", "priority", "assigned_to"):
+    if "assigned_to" in data:
+        t.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"])
+    for field in ("title", "description", "status", "priority"):
         if field in data:
             setattr(t, field, data[field])
     if "due_date" in data:
@@ -94,9 +109,9 @@ def update_task(ws_id, _member, task_id):
 
 
 @ops_bp.delete("/tasks/<int:task_id>")
-@require_workspace_role("editor")
-def delete_task(ws_id, _member, task_id):
-    t = Task.query.filter_by(id=task_id, workspace_id=ws_id).first()
+@require_permission("tasks.write")
+def delete_task(ws_id, member, task_id):
+    t = find_visible(Task, ws_id, member, task_id)
     if not t:
         return jsonify({"error": "Task not found"}), 404
     db.session.delete(t)
@@ -107,8 +122,8 @@ def delete_task(ws_id, _member, task_id):
 # --- Media Library ---
 
 @ops_bp.get("/media")
-@require_workspace_role("viewer")
-def list_media(ws_id, _member):
+@require_permission("media.read")
+def list_media(ws_id, member):
     folder = request.args.get("folder")
     query = MediaAsset.query.filter_by(workspace_id=ws_id)
     if folder:
@@ -133,7 +148,7 @@ def list_media(ws_id, _member):
 
 
 @ops_bp.post("/media/upload")
-@require_workspace_role("editor")
+@require_permission("media.write")
 def upload_media(ws_id, member):
     if "file" not in request.files:
         return jsonify({"error": "No file provided"}), 400
@@ -184,8 +199,8 @@ def serve_media_file(ws_id, filename):
 
 
 @ops_bp.delete("/media/<int:asset_id>")
-@require_workspace_role("editor")
-def delete_media(ws_id, _member, asset_id):
+@require_permission("media.write")
+def delete_media(ws_id, member, asset_id):
     asset = MediaAsset.query.filter_by(id=asset_id, workspace_id=ws_id).first()
     if not asset:
         return jsonify({"error": "Asset not found"}), 404
@@ -200,10 +215,10 @@ def delete_media(ws_id, _member, asset_id):
 # --- Notifications ---
 
 @ops_bp.get("/notifications")
-@require_workspace_role("viewer")
-def list_notifications(ws_id, _member):
+@require_permission("notifications.read")
+def list_notifications(ws_id, member):
     items = (
-        Notification.query.filter_by(workspace_id=ws_id)
+        notifications_query(ws_id, member)
         .order_by(Notification.created_at.desc())
         .limit(20)
         .all()
@@ -226,9 +241,11 @@ def list_notifications(ws_id, _member):
 
 
 @ops_bp.post("/notifications/read-all")
-@require_workspace_role("viewer")
-def mark_all_notifications_read(ws_id, _member):
-    Notification.query.filter_by(workspace_id=ws_id, is_read=False).update({"is_read": True})
+@require_permission("notifications.read")
+def mark_all_notifications_read(ws_id, member):
+    notifications_query(ws_id, member).filter(Notification.is_read.is_(False)).update(
+        {"is_read": True}, synchronize_session=False
+    )
     db.session.commit()
     return jsonify({"message": "All notifications marked as read"})
 
@@ -236,35 +253,41 @@ def mark_all_notifications_read(ws_id, _member):
 # --- Global Search (Ctrl+K) ---
 
 @ops_bp.get("/search")
-@require_workspace_role("viewer")
-def global_search(ws_id, _member):
+@require_permission("dashboard.read")
+def global_search(ws_id, member):
     q = (request.args.get("q") or "").strip().lower()
     if not q:
         return jsonify({"results": []})
 
+    def rows(model, permission):
+        """Search only modules this role can open, and only rows this user can see."""
+        if not has_permission(member.role, permission):
+            return []
+        return scoped_query(model, ws_id, member).all()
+
     results = []
-    for c in Contact.query.filter_by(workspace_id=ws_id).all():
+    for c in rows(Contact, "contacts.read"):
         if q in (c.full_name or "").lower() or q in (c.email or "").lower() or q in (c.company or "").lower():
             results.append({"type": "contact", "id": c.id, "title": c.full_name, "subtitle": c.company or c.email or "Contact", "link": "/crm/contacts"})
-    for l in Lead.query.filter_by(workspace_id=ws_id).all():
+    for l in rows(Lead, "leads.read"):
         if q in (l.title or "").lower():
             results.append({"type": "lead", "id": l.id, "title": l.title, "subtitle": f"${l.estimated_value or 0:,.0f} · {l.status}", "link": "/crm/pipeline"})
-    for p in Post.query.filter_by(workspace_id=ws_id).all():
+    for p in rows(Post, "content.read"):
         if q in (p.title or "").lower() or q in (p.body or "").lower():
             results.append({"type": "post", "id": p.id, "title": p.title, "subtitle": f"Post · {p.status}", "link": "/studio"})
-    for camp in Campaign.query.filter_by(workspace_id=ws_id).all():
+    for camp in rows(Campaign, "campaigns.read"):
         if q in (camp.name or "").lower():
             results.append({"type": "campaign", "id": camp.id, "title": camp.name, "subtitle": f"Campaign · {camp.status}", "link": "/marketing/campaigns"})
-    for tk in SupportTicket.query.filter_by(workspace_id=ws_id).all():
+    for tk in rows(SupportTicket, "tickets.read"):
         if q in (tk.subject or "").lower() or q in (tk.ticket_code or "").lower():
             results.append({"type": "ticket", "id": tk.id, "title": f"{tk.ticket_code}: {tk.subject}", "subtitle": f"Ticket · {tk.status}", "link": "/operations/tickets"})
-    for t in Task.query.filter_by(workspace_id=ws_id).all():
+    for t in rows(Task, "tasks.read"):
         if q in (t.title or "").lower():
             results.append({"type": "task", "id": t.id, "title": t.title, "subtitle": f"Task · {t.status}", "link": "/operations/tasks"})
-    for conv in Conversation.query.filter_by(workspace_id=ws_id).all():
+    for conv in rows(Conversation, "inbox.read"):
         if q in (conv.subject or "").lower():
             results.append({"type": "conversation", "id": conv.id, "title": conv.subject, "subtitle": f"Inbox · {conv.platform}", "link": "/marketing/inbox"})
-    for comp in Company.query.filter_by(workspace_id=ws_id).all():
+    for comp in rows(Company, "companies.read"):
         if q in (comp.name or "").lower():
             results.append({"type": "company", "id": comp.id, "title": comp.name, "subtitle": comp.industry or "Company", "link": "/crm/companies"})
 

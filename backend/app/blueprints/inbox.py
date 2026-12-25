@@ -4,7 +4,14 @@ from flask import Blueprint, jsonify, request
 from app.extensions import db
 from app.models import Contact, Conversation, Lead, Message, PipelineStage, User
 from app.services.ai_service import analyze_sentiment, generate_smart_reply
-from app.utils.auth_helpers import require_workspace_role
+from app.security.decorators import require_permission
+from app.security.scope import (
+    default_assignee,
+    find_visible,
+    resolve_assignee,
+    resolve_contact_id,
+    scoped_query,
+)
 
 inbox_bp = Blueprint("inbox", __name__, url_prefix="/api/inbox")
 
@@ -47,13 +54,13 @@ def _serialize_conversation(conv: Conversation, include_messages: bool = False) 
 
 
 @inbox_bp.get("/conversations")
-@require_workspace_role("viewer")
-def list_conversations(ws_id, _member):
+@require_permission("inbox.read")
+def list_conversations(ws_id, member):
     platform = request.args.get("platform")
     status = request.args.get("status")
     q = (request.args.get("q") or "").strip().lower()
 
-    query = Conversation.query.filter_by(workspace_id=ws_id)
+    query = scoped_query(Conversation, ws_id, member)
     if platform:
         query = query.filter_by(platform=platform)
     if status:
@@ -70,9 +77,9 @@ def list_conversations(ws_id, _member):
 
 
 @inbox_bp.get("/conversations/<int:conv_id>")
-@require_workspace_role("viewer")
-def get_conversation(ws_id, _member, conv_id):
-    conv = Conversation.query.filter_by(id=conv_id, workspace_id=ws_id).first()
+@require_permission("inbox.read")
+def get_conversation(ws_id, member, conv_id):
+    conv = find_visible(Conversation, ws_id, member, conv_id)
     if not conv:
         return jsonify({"error": "Conversation not found"}), 404
     if conv.unread_count > 0:
@@ -82,8 +89,8 @@ def get_conversation(ws_id, _member, conv_id):
 
 
 @inbox_bp.post("/conversations")
-@require_workspace_role("editor")
-def create_conversation(ws_id, _member):
+@require_permission("inbox.write")
+def create_conversation(ws_id, member):
     data = request.get_json(silent=True) or {}
     subject = (data.get("subject") or "").strip() or "New Conversation"
     body = (data.get("body") or "").strip()
@@ -93,7 +100,8 @@ def create_conversation(ws_id, _member):
     sentiment = analyze_sentiment(body) if body else {"label": "neutral"}
     conv = Conversation(
         workspace_id=ws_id,
-        contact_id=int(contact_id) if contact_id else None,
+        contact_id=resolve_contact_id(ws_id, member, contact_id),
+        assigned_to=default_assignee(member),
         platform=platform,
         subject=subject,
         status="open",
@@ -122,9 +130,9 @@ def create_conversation(ws_id, _member):
 
 
 @inbox_bp.post("/conversations/<int:conv_id>/messages")
-@require_workspace_role("editor")
+@require_permission("inbox.write")
 def send_message(ws_id, member, conv_id):
-    conv = Conversation.query.filter_by(id=conv_id, workspace_id=ws_id).first()
+    conv = find_visible(Conversation, ws_id, member, conv_id)
     if not conv:
         return jsonify({"error": "Conversation not found"}), 404
     data = request.get_json(silent=True) or {}
@@ -151,13 +159,15 @@ def send_message(ws_id, member, conv_id):
 
 
 @inbox_bp.patch("/conversations/<int:conv_id>")
-@require_workspace_role("editor")
-def update_conversation(ws_id, _member, conv_id):
-    conv = Conversation.query.filter_by(id=conv_id, workspace_id=ws_id).first()
+@require_permission("inbox.write")
+def update_conversation(ws_id, member, conv_id):
+    conv = find_visible(Conversation, ws_id, member, conv_id)
     if not conv:
         return jsonify({"error": "Conversation not found"}), 404
     data = request.get_json(silent=True) or {}
-    for field in ("status", "priority", "assigned_to", "tags"):
+    if "assigned_to" in data:
+        conv.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"])
+    for field in ("status", "priority", "tags"):
         if field in data:
             setattr(conv, field, data[field])
     db.session.commit()
@@ -165,9 +175,9 @@ def update_conversation(ws_id, _member, conv_id):
 
 
 @inbox_bp.post("/conversations/<int:conv_id>/ai-suggest")
-@require_workspace_role("viewer")
-def ai_suggest_reply(ws_id, _member, conv_id):
-    conv = Conversation.query.filter_by(id=conv_id, workspace_id=ws_id).first()
+@require_permission("inbox.write")
+def ai_suggest_reply(ws_id, member, conv_id):
+    conv = find_visible(Conversation, ws_id, member, conv_id)
     if not conv:
         return jsonify({"error": "Conversation not found"}), 404
     customer_msgs = [m for m in conv.messages if m.sender_type == "customer" and not m.is_internal_note]
@@ -177,9 +187,9 @@ def ai_suggest_reply(ws_id, _member, conv_id):
 
 
 @inbox_bp.post("/conversations/<int:conv_id>/convert-lead")
-@require_workspace_role("editor")
+@require_permission("inbox.convert_lead")
 def convert_to_lead(ws_id, member, conv_id):
-    conv = Conversation.query.filter_by(id=conv_id, workspace_id=ws_id).first()
+    conv = find_visible(Conversation, ws_id, member, conv_id)
     if not conv:
         return jsonify({"error": "Conversation not found"}), 404
 
@@ -207,7 +217,7 @@ def convert_to_lead(ws_id, member, conv_id):
         title=f"{contact.full_name} — {conv.platform.capitalize()} Inquiry",
         estimated_value=1500.0,
         source=conv.platform,
-        assigned_to=member.user_id,
+        assigned_to=contact.assigned_to or member.user_id,
         status="open",
     )
     db.session.add(lead)
