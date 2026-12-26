@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { CheckSquare, Plus, Trash2, X } from "lucide-react";
+import AssignSelect from "../components/AssignSelect";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
+import { useTeam } from "../lib/useTeam";
 
 const STATUSES = [
   { key: "todo", label: "To Do" },
@@ -14,9 +16,10 @@ const STATUSES = [
 export default function TasksPage() {
   const { workspaceVersion } = useAuth();
   const toast = useToast();
+  const { team, canAssign, assign } = useTeam();
   const [tasks, setTasks] = useState([]);
   const [showAdd, setShowAdd] = useState(false);
-  const [form, setForm] = useState({ title: "", description: "", priority: "medium", due_date: "" });
+  const [form, setForm] = useState({ title: "", description: "", priority: "medium", due_date: "", assigned_to: null });
 
   async function load() {
     const res = await apiRequest("/tasks");
@@ -33,7 +36,7 @@ export default function TasksPage() {
       await apiRequest("/tasks", { method: "POST", body: JSON.stringify(form) });
       toast.success("Task created");
       setShowAdd(false);
-      setForm({ title: "", description: "", priority: "medium", due_date: "" });
+      setForm({ title: "", description: "", priority: "medium", due_date: "", assigned_to: null });
       load();
     } catch (err) {
       toast.error(err.message);
@@ -47,6 +50,10 @@ export default function TasksPage() {
     } catch (err) {
       toast.error(err.message);
     }
+  }
+
+  async function assignTask(task, userId) {
+    if (await assign(`/tasks/${task.id}`, task.title, userId)) load().catch((e) => toast.error(e.message));
   }
 
   async function deleteTask(id) {
@@ -111,6 +118,15 @@ export default function TasksPage() {
                         </option>
                       ))}
                     </select>
+                    {canAssign && (
+                      <AssignSelect
+                        team={team}
+                        permission="tasks.read"
+                        value={t.assigned_to}
+                        onChange={(userId) => assignTask(t, userId)}
+                        className="w-full py-1 text-[11px]"
+                      />
+                    )}
                   </div>
                 ))}
               </div>
@@ -139,6 +155,16 @@ export default function TasksPage() {
               </select>
               <input type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} className="nx-input w-full" />
             </div>
+            {canAssign && (
+              <AssignSelect
+                team={team}
+                permission="tasks.read"
+                value={form.assigned_to}
+                onChange={(userId) => setForm({ ...form, assigned_to: userId })}
+                emptyLabel="Assign to me"
+                className="w-full"
+              />
+            )}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setShowAdd(false)} className="nx-btn-secondary">Cancel</button>
               <button type="submit" className="nx-btn-primary">Save Task</button>

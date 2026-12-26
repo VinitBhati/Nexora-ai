@@ -5,11 +5,13 @@ from app.config import Config
 from app.extensions import db
 from app.models import (
     AnalyticsDaily, Company, Contact, Conversation, EmailLog, Interaction, Lead, Notification,
-    PipelineStage, SupportTicket, Task, User, WorkspaceMember,
+    PipelineStage, Post, SupportTicket, Task, User, WorkspaceMember,
 )
 from app.security.decorators import require_permission
 from app.security.permissions import ROLE_PERMISSIONS, has_permission
-from datetime import date
+from app.services.migration_service import ensure_schema_updates
+from datetime import date, datetime, timedelta, timezone
+from sqlalchemy import text
 
 ALL_ROLES = sorted(ROLE_PERMISSIONS)
 
@@ -315,3 +317,93 @@ def test_login_returns_the_permission_list(team):
     res = team["client"].get("/api/auth/me", headers=team["h"]["sales_rep"]).get_json()
     shared = next(w for w in res["workspaces"] if w["id"] == team["ws"])
     assert "contacts.read" in shared["permissions"] and "contacts.export" not in shared["permissions"]
+
+
+# ---------- 5. Posts and the calendar (the calendar uses the same list) ----------
+
+@pytest.fixture()
+def posts(app, team):
+    past = datetime.now(timezone.utc) - timedelta(hours=1)
+    with app.app_context():
+        made = {}
+        for key, uid in (("mine", team["ids"]["editor"]), ("other", team["ids"]["admin"]), ("nobody", None)):
+            post = Post(workspace_id=team["ws"], created_by=team["ids"]["owner"], assigned_to=uid, title=f"{key} post",
+                        body="b", status="scheduled", scheduled_at=past)
+            db.session.add(post)
+            db.session.flush()
+            made[key] = post.id
+        db.session.commit()
+    return made
+
+
+def _post_titles(team, role, status=None):
+    url = "/api/social/posts" + (f"?status={status}" if status else "")
+    return _names(team["client"].get(url, headers=team["h"][role]).get_json()["posts"], "title")
+
+
+def test_editor_works_only_on_own_posts(team, posts):
+    c, h = team["client"], team["h"]["editor"]
+    assert _post_titles(team, "editor") == {"mine post"}
+    assert _post_titles(team, "manager") == {"mine post", "other post", "nobody post"}
+    url = f"/api/social/posts/{posts['other']}"
+    assert c.patch(url, json={"title": "x"}, headers=h).status_code == 404
+    assert c.post(f"{url}/publish", headers=h).status_code == 404
+    assert c.delete(url, headers=h).status_code == 404
+    found = c.get("/api/search?q=post", headers=h).get_json()["results"]
+    assert _names(found, "title") == {"mine post"}
+
+
+def test_run_scheduled_publishes_only_visible_posts(team, posts):
+    run = lambda role: team["client"].post("/api/social/posts/run-scheduled", headers=team["h"][role]).get_json()
+    assert run("editor")["published_ids"] == [posts["mine"]]
+    assert _post_titles(team, "manager", "scheduled") == {"other post", "nobody post"}
+    assert run("manager")["published_count"] == 2
+
+
+def test_giving_a_post_to_someone(team, posts):
+    c, h, ids = team["client"], team["h"], team["ids"]
+    url = f"/api/social/posts/{posts['nobody']}"
+    assert c.patch(url, json={"assigned_to": ids["editor"]}, headers=h["manager"]).status_code == 200
+    assert _post_titles(team, "editor") == {"mine post", "nobody post"}
+    assert c.patch(url, json={"assigned_to": ids["owner"]}, headers=h["editor"]).status_code == 403
+    new = lambda role, **extra: c.post("/api/social/posts", json={"title": f"new by {role}", "body": "b", **extra}, headers=h[role])
+    assert new("editor").get_json()["post"]["assigned_to"] == ids["editor"]
+    assert new("manager").get_json()["post"]["assigned_to"] is None
+    assert new("manager", assigned_to=ids["editor"]).get_json()["post"]["assigned_to"] == ids["editor"]
+    assert new("editor", assigned_to=ids["owner"]).status_code == 403
+
+
+def test_work_is_only_given_to_people_who_can_open_it(team, posts):
+    c, h, ids, mine = team["client"], team["h"]["manager"], team["ids"], team["rows"]["mine"]
+    cases = [
+        (f"/api/social/posts/{posts['mine']}", "editor", "sales_rep"),
+        (f"/api/crm/contacts/{mine['contact']}", "sales_rep", "support_agent"),
+        (f"/api/crm/leads/{mine['lead']}", "sales_rep", "editor"),
+        (f"/api/tickets/{mine['ticket']}", "support_agent", "sales_rep"),
+        (f"/api/inbox/conversations/{mine['chat']}", "support_agent", "editor"),
+        (f"/api/tasks/{mine['task']}", "editor", "viewer"),
+    ]
+    for path, right, wrong in cases:
+        assert c.patch(path, json={"assigned_to": ids[wrong]}, headers=h).status_code == 400, path
+        assert c.patch(path, json={"assigned_to": ids[right]}, headers=h).status_code == 200, path
+
+
+def test_old_database_gets_the_new_post_column():
+    app = create_app(RbacConfig)
+    client = app.test_client()
+    owner_id, _, ws = _register(client, "old_owner")
+    editor_id, _, _ = _register(client, "old_editor")
+    with app.app_context():
+        db.session.add(WorkspaceMember(workspace_id=ws, user_id=editor_id, role="editor"))
+        for uid, title in ((owner_id, "by owner"), (editor_id, "by editor")):
+            db.session.add(Post(workspace_id=ws, created_by=uid, title=title, body="b"))
+        db.session.commit()
+        db.session.execute(text("DROP INDEX ix_posts_assigned_to"))
+        db.session.execute(text("CREATE TABLE p2 AS SELECT * FROM posts"))
+        cols = [r[1] for r in db.session.execute(text("PRAGMA table_info(p2)")) if r[1] != "assigned_to"]
+        db.session.execute(text("DROP TABLE posts"))
+        db.session.execute(text(f"CREATE TABLE posts AS SELECT {', '.join(cols)} FROM p2"))
+        db.session.commit()
+        ensure_schema_updates()
+        owners = {p.title: p.assigned_to for p in Post.query.all()}
+        assert owners == {"by owner": None, "by editor": editor_id}

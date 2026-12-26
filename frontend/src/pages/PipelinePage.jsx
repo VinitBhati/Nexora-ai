@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
+import AssignSelect from "../components/AssignSelect";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
+import { useTeam } from "../lib/useTeam";
 
 export default function PipelinePage() {
   const { workspaceVersion, can } = useAuth();
   const toast = useToast();
+  const { team, canAssign, assign } = useTeam();
 
   const [stages, setStages] = useState([]);
   const [leads, setLeads] = useState([]);
@@ -76,6 +79,10 @@ export default function PipelinePage() {
     } catch (err) {
       toast.error(err.message);
     }
+  }
+
+  async function assignLead(lead, userId) {
+    if (await assign(`/crm/leads/${lead.id}`, lead.title, userId)) load().catch((e) => toast.error(e.message));
   }
 
   async function deleteLead(leadId) {
@@ -164,6 +171,15 @@ export default function PipelinePage() {
                         </option>
                       ))}
                     </select>
+                    {canAssign && (
+                      <AssignSelect
+                        team={team}
+                        permission="leads.read"
+                        value={l.assigned_to}
+                        onChange={(userId) => assignLead(l, userId)}
+                        className="w-full py-1 text-[11px]"
+                      />
+                    )}
                   </div>
                 ))}
               </div>

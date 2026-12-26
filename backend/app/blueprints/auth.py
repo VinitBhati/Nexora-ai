@@ -398,8 +398,8 @@ def list_workspace_members(ws_id, member):
                 "name": u.name,
                 "email": u.email,
                 "role": m.role,
-                # Support or marketing cannot open customers, so a customer should not be given to them.
-                "can_have_customers": has_permission(m.role, "contacts.read"),
+                # The "Assigned to" list uses this to offer only people who can open the record.
+                "permissions": permissions_for(m.role),
             }
             for m, u in rows
         ],

@@ -123,7 +123,7 @@ def create_contact(ws_id, member):
 
     assigned_to = default_assignee(member)
     if data.get("assigned_to"):
-        assigned_to = resolve_assignee(ws_id, member, data["assigned_to"])
+        assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "contacts.read")
 
     contact = Contact(
         workspace_id=ws_id,
@@ -191,7 +191,7 @@ def update_contact(ws_id, member, contact_id):
     if "company_id" in data:
         c.company_id = resolve_company_id(ws_id, member, data["company_id"])
     if "assigned_to" in data:
-        c.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"])
+        c.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "contacts.read")
         # Open deals move together with the customer, so the new person sees both.
         Lead.query.filter_by(workspace_id=ws_id, contact_id=c.id, status="open").update({"assigned_to": c.assigned_to})
     log_audit_event(ws_id, member.user_id, "contact.updated", "contact", c.id, {})
@@ -508,7 +508,7 @@ def create_lead(ws_id, member):
 
     # The deal goes to the person who looks after this customer.
     if data.get("assigned_to"):
-        assigned_to = resolve_assignee(ws_id, member, data["assigned_to"])
+        assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "leads.read")
     else:
         assigned_to = contact.assigned_to or member.user_id
 
@@ -581,7 +581,7 @@ def update_lead(ws_id, member, lead_id):
     if "probability" in data:
         lead.probability = int(data["probability"] or 25)
     if "assigned_to" in data:
-        lead.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"])
+        lead.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "leads.read")
     db.session.commit()
     return jsonify({"id": lead.id, "title": lead.title, "status": lead.status})
 

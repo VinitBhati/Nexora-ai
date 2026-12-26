@@ -13,7 +13,7 @@ Every protected request passes two checks.
 | manager | Everything except delete of CRM records, automation, integrations setup, member management and audit log | All |
 | sales_rep | Contacts, companies, pipeline, email, AI Brain, tasks | Own |
 | support_agent | Inbox, tickets, tasks | Own |
-| editor | Posts, media, campaigns, forms, tasks | Marketing: shared. Tasks: own |
+| editor | Posts, media, campaigns, forms, tasks | Posts, calendar and tasks: own. Campaigns, media and forms: shared |
 | analyst, viewer | Analytics | Totals only, no customer names |
 
 Every role also has the dashboard and its own notifications.
@@ -23,6 +23,7 @@ Every role also has the dashboard and its own notifications.
 - **Change what a role can do:** edit `permissions.py` only.
 - **Add a new route:** put `@require_permission("module.action")` under the route line. `test_every_route_has_a_permission` fails if you forget.
 - **List records:** use `scoped_query(Model, ws_id, member)`, not `Model.query`.
+- **Give a record to someone:** use `resolve_assignee(..., needs="tickets.read")`. Only owner, admin and manager can do it, and only to a person whose role can open that record. On screen, use `components/AssignSelect.jsx` with `lib/useTeam.js`.
 - **Accept an id from the request:** use the matching `resolve_..._id()` helper, so nobody can link a hidden record.
 
 ## Run the tests

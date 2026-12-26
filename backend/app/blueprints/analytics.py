@@ -19,7 +19,7 @@ from app.models import (
 )
 from app.security.decorators import require_permission
 from app.security.permissions import has_permission
-from app.security.scope import visible_rows
+from app.security.scope import scoped_query, visible_rows
 
 analytics_bp = Blueprint("analytics", __name__, url_prefix="/api/analytics")
 
@@ -103,7 +103,8 @@ def overview(ws_id, member):
     upcoming_posts = []
     if can_see_content:
         upcoming_posts = (
-            Post.query.filter_by(workspace_id=ws_id, status="scheduled")
+            scoped_query(Post, ws_id, member)
+            .filter(Post.status == "scheduled")
             .order_by(Post.scheduled_at.asc())
             .limit(5)
             .all()

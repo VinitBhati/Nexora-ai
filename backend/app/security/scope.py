@@ -42,6 +42,7 @@ OWN_ROW_RULES = {
     Task: lambda uid: Task.assigned_to == uid,
     Conversation: lambda uid: Conversation.assigned_to == uid,
     SupportTicket: lambda uid: SupportTicket.assigned_to == uid,
+    Post: lambda uid: Post.assigned_to == uid,
     EmailLog: lambda uid: EmailLog.sent_by == uid,
     Interaction: lambda uid: Interaction.contact_id.in_(_own_contact_ids(uid)),
     # A company is "mine" if I added it, or if one of my customers works there.
@@ -52,8 +53,8 @@ OWN_ROW_RULES = {
 }
 
 
-# Marketing work is shared by the whole marketing team, so it has no "my rows" rule.
-TEAM_SHARED_MODELS = frozenset({Campaign, Post})
+# Campaigns are shared by the whole marketing team, so they have no "my rows" rule.
+TEAM_SHARED_MODELS = frozenset({Campaign})
 
 
 def scoped_query(model, ws_id: int, member: WorkspaceMember):
@@ -153,8 +154,12 @@ def default_assignee(member: WorkspaceMember) -> int | None:
     return None if has_full_data_access(member.role) else member.user_id
 
 
-def resolve_assignee(ws_id: int, member: WorkspaceMember, raw) -> int | None:
-    """Check who a record is being given to. Only full-access roles can give work to others."""
+def resolve_assignee(ws_id: int, member: WorkspaceMember, raw, needs: str) -> int | None:
+    """Check who a record is being given to. Only full-access roles can give work to others.
+
+    `needs` is the permission that opens this kind of record, for example "tickets.read".
+    Without it the new person could not see the work they were given.
+    """
     if not has_permission(member.role, "records.assign"):
         if raw is not None and _to_id(raw, "assigned_to") == member.user_id:
             return member.user_id
@@ -162,6 +167,9 @@ def resolve_assignee(ws_id: int, member: WorkspaceMember, raw) -> int | None:
     if not raw:
         return None
     user_id = _to_id(raw, "assigned_to")
-    if not WorkspaceMember.query.filter_by(workspace_id=ws_id, user_id=user_id).first():
+    person = WorkspaceMember.query.filter_by(workspace_id=ws_id, user_id=user_id).first()
+    if not person:
         raise AccessError("This person is not a member of the workspace")
+    if not has_permission(person.role, needs):
+        raise AccessError("This person's role cannot open this kind of record", 400)
     return user_id

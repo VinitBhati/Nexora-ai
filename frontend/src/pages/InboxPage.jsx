@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { Inbox, Send, Sparkles, UserPlus } from "lucide-react";
+import AssignSelect from "../components/AssignSelect";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
+import { useTeam } from "../lib/useTeam";
 
 export default function InboxPage() {
   const { workspaceVersion, can } = useAuth();
   const toast = useToast();
+  const { team, canAssign, assign } = useTeam();
 
   const [conversations, setConversations] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -91,6 +94,13 @@ export default function InboxPage() {
     }
   }
 
+  async function assignConversation(userId) {
+    const res = await assign(`/inbox/conversations/${selected.id}`, selected.subject || "Conversation", userId);
+    if (!res) return;
+    setSelected(res.conversation);
+    loadList().catch((e) => toast.error(e.message));
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -156,7 +166,16 @@ export default function InboxPage() {
                     {selected.contact?.full_name || "Prospect"} · {selected.platform.toUpperCase()}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {canAssign && (
+                    <AssignSelect
+                      team={team}
+                      permission="inbox.read"
+                      value={selected.assigned_to}
+                      onChange={assignConversation}
+                      className="py-1"
+                    />
+                  )}
                   <select
                     value={selected.status}
                     onChange={(e) => updateStatus(e.target.value)}

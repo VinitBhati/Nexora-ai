@@ -166,7 +166,7 @@ def update_conversation(ws_id, member, conv_id):
         return jsonify({"error": "Conversation not found"}), 404
     data = request.get_json(silent=True) or {}
     if "assigned_to" in data:
-        conv.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"])
+        conv.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "inbox.read")
     for field in ("status", "priority", "tags"):
         if field in data:
             setattr(conv, field, data[field])

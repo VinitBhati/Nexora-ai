@@ -106,7 +106,7 @@ def update_ticket(ws_id, member, ticket_id):
         return jsonify({"error": "Ticket not found"}), 404
     data = request.get_json(silent=True) or {}
     if "assigned_to" in data:
-        t.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"])
+        t.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "tickets.read")
     for field in ("status", "priority", "category", "resolution_notes"):
         if field in data:
             setattr(t, field, data[field])

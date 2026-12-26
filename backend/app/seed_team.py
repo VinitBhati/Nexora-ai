@@ -15,6 +15,7 @@ from app.models import (
     Message,
     Notification,
     PipelineStage,
+    Post,
     SupportTicket,
     Task,
     User,
@@ -31,7 +32,23 @@ DEMO_TEAM = {
     "sales1": ("Karan Shah", "sales1@nexora.ai", "sales123", "sales_rep"),
     "sales2": ("Neha Joshi", "sales2@nexora.ai", "sales123", "sales_rep"),
     "support": ("Sameer Kulkarni", "support@nexora.ai", "support123", "support_agent"),
+    "marketing2": ("Tara Singh", "marketing2@nexora.ai", "marketing123", "editor"),
 }
+CRM_TEAM = ["manager", "sales1", "sales2", "support"]
+
+# Sample posts that already exist, and who works on them.
+EXISTING_POSTS = {
+    "Q4 AI Workflow Launch": "riya",
+    "Customer Case Study Teaser": "riya",
+    "Weekend Product Tip": "tara",
+}
+
+# person, title, body, status, days from now
+NEW_POSTS = [
+    ("riya", "Meet the team", "Say hello to the people who build Nexora AI.", "draft", 0),
+    ("tara", "New Year offer", "Start the new year with a smarter CRM. Offer ends soon.", "scheduled", 2),
+    ("tara", "Five tips for better follow-ups", "Reply fast, stay polite, and always share the next step.", "draft", 0),
+]
 
 # Sample customers that already exist, and who looks after them.
 # Rohan Kapoor is left out on purpose: only owner, admin and manager can see him.
@@ -67,33 +84,63 @@ SUPPORT_CHATS = [
 
 
 def seed_demo_team():
-    """Add the demo staff once. Does nothing if they exist or if this is not the demo workspace."""
+    """Add the demo staff. Skips anyone who already exists, and only touches the demo workspace."""
     ws = Workspace.query.filter_by(slug=DEMO_WORKSPACE_SLUG).first()
-    emails = [email for _, email, _, _ in DEMO_TEAM.values()]
-    if not ws or User.query.filter(User.email.in_(emails)).first():
+    if not ws:
         return
-
     now = datetime.now(timezone.utc)
-    staff = {}
-    for key, (name, email, password, role) in DEMO_TEAM.items():
-        user = User(
-            name=name,
-            email=email,
-            password_hash=bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8"),
-            email_verified=True,
-            email_verified_at=now,
-        )
-        db.session.add(user)
-        db.session.flush()
-        db.session.add(WorkspaceMember(workspace_id=ws.id, user_id=user.id, role=role))
-        db.session.add(UserPreference(user_id=user.id))
-        staff[key] = user
 
-    _assign_existing_customers(ws.id, staff)
-    _add_customers(ws.id, staff, now)
+    if not _any_exists(CRM_TEAM):
+        staff = {key: _add_person(ws.id, key, now) for key in CRM_TEAM}
+        _assign_existing_customers(ws.id, staff)
+        _add_customers(ws.id, staff, now)
+        db.session.flush()
+        _add_support_work(ws.id, staff["support"], now)
+        db.session.commit()
+
+    if not _any_exists(["marketing2"]):
+        _add_marketing_work(ws.id, _add_person(ws.id, "marketing2", now), now)
+        db.session.commit()
+
+
+def _any_exists(keys):
+    emails = [DEMO_TEAM[key][1] for key in keys]
+    return User.query.filter(User.email.in_(emails)).first() is not None
+
+
+def _add_person(ws_id, key, now):
+    name, email, password, role = DEMO_TEAM[key]
+    user = User(
+        name=name,
+        email=email,
+        password_hash=bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8"),
+        email_verified=True,
+        email_verified_at=now,
+    )
+    db.session.add(user)
     db.session.flush()
-    _add_support_work(ws.id, staff["support"], now)
-    db.session.commit()
+    db.session.add(WorkspaceMember(workspace_id=ws_id, user_id=user.id, role=role))
+    db.session.add(UserPreference(user_id=user.id))
+    return user
+
+
+def _add_marketing_work(ws_id, tara, now):
+    """Share the sample posts between Riya (the first marketing user) and Tara."""
+    riya = User.query.filter_by(email="user@nexora.ai").first()
+    people = {"riya": riya, "tara": tara}
+    for title, key in EXISTING_POSTS.items():
+        if people[key]:
+            Post.query.filter_by(workspace_id=ws_id, title=title, assigned_to=None).update(
+                {"assigned_to": people[key].id}
+            )
+    for key, title, body, status, days in NEW_POSTS:
+        person = people[key]
+        if person:
+            db.session.add(Post(
+                workspace_id=ws_id, created_by=person.id, assigned_to=person.id, title=title, body=body,
+                status=status, scheduled_at=now + timedelta(days=days) if status == "scheduled" else None,
+            ))
+            _add_task(ws_id, person, None, f"Finish the post: {title}", "medium")
 
 
 def _assign_existing_customers(ws_id, staff):

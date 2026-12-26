@@ -77,7 +77,32 @@ def test_customer_who_already_has_an_owner_is_not_moved():
         db.drop_all()
 
 
-def test_member_list_says_who_can_have_customers(app):
+def test_member_list_says_who_can_open_what(app):
     members = _demo(app, "manager")("/auth/workspace/members")["members"]
-    allowed = {m["role"] for m in members if m["can_have_customers"]}
-    assert allowed == {"owner", "manager", "sales_rep"}
+    roles = lambda permission: {m["role"] for m in members if permission in m["permissions"]}
+    assert roles("contacts.read") == {"owner", "manager", "sales_rep"}
+    assert roles("content.read") == {"owner", "manager", "editor"}
+    assert roles("tickets.read") == {"owner", "manager", "support_agent"}
+
+
+def test_two_marketing_people_have_different_posts_and_calendar(app):
+    titles = lambda get: {p["title"] for p in get("/social/posts")["posts"]}
+    riya, tara = _login(app, "user@nexora.ai", "user123"), _demo(app, "marketing2")
+    assert titles(riya) == {"Q4 AI Workflow Launch", "Customer Case Study Teaser", "Meet the team"}
+    assert titles(tara) == {"Weekend Product Tip", "New Year offer", "Five tips for better follow-ups"}
+    assert titles(_demo(app, "manager")) == titles(riya) | titles(tara)
+    upcoming = {p["title"] for p in riya("/analytics/overview")["upcoming_posts"]}
+    assert upcoming == {"Customer Case Study Teaser"}
+
+
+def test_new_demo_person_is_added_when_the_others_exist():
+    app = create_app(DemoConfig)
+    with app.app_context():
+        seed_demo_data()
+        seed_demo_team()
+        User.query.filter_by(email="marketing2@nexora.ai").update({"email": "gone@nexora.ai"})
+        db.session.commit()
+        before = User.query.count()
+        seed_demo_team()
+        assert User.query.count() == before + 1
+        db.drop_all()

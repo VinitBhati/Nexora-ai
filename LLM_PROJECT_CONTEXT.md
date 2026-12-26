@@ -35,7 +35,7 @@ npm run dev
 - **Email:** `demo@nexora.ai`
 - **Password:** `nexora123`
 - **Workspace:** `Acme Growth Studio` (Role: `owner`)
-- **Other roles (manager, two sales reps, support):** see `DEMO_TEAM` in `backend/app/seed_team.py`. Demo only, remove before going online.
+- **Other roles (manager, two sales reps, support, second marketing user):** see `DEMO_TEAM` in `backend/app/seed_team.py`. Demo only, remove before going online.
 
 ### Run Backend Tests
 ```powershell

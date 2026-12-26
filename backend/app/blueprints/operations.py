@@ -71,7 +71,7 @@ def create_task(ws_id, member):
         return jsonify({"error": "Task title is required"}), 400
     assigned_to = member.user_id
     if data.get("assigned_to"):
-        assigned_to = resolve_assignee(ws_id, member, data["assigned_to"])
+        assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "tasks.read")
 
     t = Task(
         workspace_id=ws_id,
@@ -98,7 +98,7 @@ def update_task(ws_id, member, task_id):
         return jsonify({"error": "Task not found"}), 404
     data = request.get_json(silent=True) or {}
     if "assigned_to" in data:
-        t.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"])
+        t.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "tasks.read")
     for field in ("title", "description", "status", "priority"):
         if field in data:
             setattr(t, field, data[field])

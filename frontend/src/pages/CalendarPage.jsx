@@ -3,11 +3,14 @@ import { Calendar as CalIcon, Play } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
+import { useTeam } from "../lib/useTeam";
 
 export default function CalendarPage() {
   const { workspaceVersion } = useAuth();
   const toast = useToast();
+  const { team, canAssign, nameOf } = useTeam();
   const [posts, setPosts] = useState([]);
+  const [person, setPerson] = useState(""); // "" = all people, "none" = no one yet, or a user id
 
   async function load() {
     const res = await apiRequest("/social/posts");
@@ -38,9 +41,15 @@ export default function CalendarPage() {
   for (let i = 0; i < firstDay; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) cells.push(d);
 
+  const marketing = team.filter((m) => m.permissions?.includes("content.read"));
+  const shownPosts = posts.filter((p) => {
+    if (!canAssign || !person) return true;
+    return person === "none" ? !p.assigned_to : p.assigned_to === Number(person);
+  });
+
   function postsForDay(day) {
     if (!day) return [];
-    return posts.filter((p) => {
+    return shownPosts.filter((p) => {
       const dtStr = p.scheduled_at || p.published_at || p.created_at;
       if (!dtStr) return false;
       const dt = new Date(dtStr);
@@ -60,10 +69,28 @@ export default function CalendarPage() {
             Visual schedule of drafts, scheduled posts, and published content
           </p>
         </div>
-        <button onClick={runScheduled} className="nx-btn-secondary inline-flex items-center gap-1.5">
-          <Play className="w-3.5 h-3.5" />
-          Run Due Scheduled Posts
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canAssign && (
+            <select
+              aria-label="Show posts of"
+              value={person}
+              onChange={(e) => setPerson(e.target.value)}
+              className="nx-input"
+            >
+              <option value="">All people</option>
+              {marketing.map((m) => (
+                <option key={m.user_id} value={m.user_id}>
+                  {m.name}
+                </option>
+              ))}
+              <option value="none">No one yet</option>
+            </select>
+          )}
+          <button onClick={runScheduled} className="nx-btn-secondary inline-flex items-center gap-1.5">
+            <Play className="w-3.5 h-3.5" />
+            Run Due Scheduled Posts
+          </button>
+        </div>
       </div>
 
       <div className="nx-card p-4">
@@ -97,9 +124,12 @@ export default function CalendarPage() {
                         <div
                           key={p.id}
                           className="px-1.5 py-0.5 rounded text-[10px] truncate bg-[var(--accent-soft)] text-[var(--accent)]"
-                          title={`${p.title} (${p.status})`}
+                          title={`${p.title} (${p.status})${canAssign ? ` · ${nameOf(p.assigned_to)}` : ""}`}
                         >
                           {p.title}
+                          {canAssign && (
+                            <div className="truncate text-[var(--text-muted)]">{nameOf(p.assigned_to)}</div>
+                          )}
                         </div>
                       ))}
                     </div>

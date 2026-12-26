@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { LifeBuoy, Plus, Sparkles, X } from "lucide-react";
+import AssignSelect from "../components/AssignSelect";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
+import { useTeam } from "../lib/useTeam";
 
 export default function TicketsPage() {
   const { workspaceVersion } = useAuth();
   const toast = useToast();
+  const { team, canAssign, assign } = useTeam();
 
   const [tickets, setTickets] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -51,6 +54,13 @@ export default function TicketsPage() {
     });
     setSelected(res.ticket);
     load();
+  }
+
+  async function assignTicket(userId) {
+    const res = await assign(`/tickets/${selected.id}`, selected.ticket_code, userId);
+    if (!res) return;
+    setSelected(res.ticket);
+    load().catch((e) => toast.error(e.message));
   }
 
   async function addComment(e) {
@@ -118,13 +128,23 @@ export default function TicketsPage() {
                   <div className="text-xs font-mono-num text-[var(--accent)]">{selected.ticket_code}</div>
                   <h2 className="text-base font-semibold">{selected.subject}</h2>
                 </div>
-                <select value={selected.status} onChange={(e) => updateStatus(e.target.value)} className="nx-input">
-                  <option value="open">Open</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="waiting">Waiting</option>
-                  <option value="resolved">Resolved</option>
-                  <option value="closed">Closed</option>
-                </select>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canAssign && (
+                    <AssignSelect
+                      team={team}
+                      permission="tickets.read"
+                      value={selected.assigned_to}
+                      onChange={assignTicket}
+                    />
+                  )}
+                  <select value={selected.status} onChange={(e) => updateStatus(e.target.value)} className="nx-input">
+                    <option value="open">Open</option>
+                    <option value="in_progress">In Progress</option>
+                    <option value="waiting">Waiting</option>
+                    <option value="resolved">Resolved</option>
+                    <option value="closed">Closed</option>
+                  </select>
+                </div>
               </div>
 
               <div className="nx-elevated p-3 rounded-lg text-xs space-y-1">
