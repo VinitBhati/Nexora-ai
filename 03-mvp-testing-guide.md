@@ -116,7 +116,7 @@ Open **`http://localhost:5173`** in your browser.
   - **Send Invite** form and **Pending Invitations** list.
 - **How to test:**
   - Enter a teammate email, pick a role (`editor` or `viewer`), and click **Send Invite** -> the invitation appears under **Pending Invitations**. Without a mail server, copy the `/accept-invite?token=...` link from the backend terminal and open it in a private window.
-  - On the login page click **Forgot password?**, then open the `/reset-password?token=...` link from the backend terminal.
+  - With `DEMO_PASSWORD_RESET=1` in `backend/.env`, **Forgot password?** shows email, new password and repeat password (demo only). Without it, open the `/reset-password?token=...` link from the backend terminal.
 
 ---
 

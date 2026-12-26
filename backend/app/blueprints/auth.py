@@ -3,7 +3,7 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 import bcrypt
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import create_access_token, get_jwt, jwt_required
 from app.extensions import db
 from app.models import (
@@ -323,6 +323,30 @@ def resend_verification():
     token = create_access_token(identity=str(user.id), additional_claims={"purpose": "verify"})
     send_verification_email(user.email, token)
     return jsonify({"message": "Verification email sent"})
+
+
+@auth_bp.get("/reset-options")
+def reset_options():
+    """Tells the login page which "Forgot password" form to show."""
+    return jsonify({"demo_reset": bool(current_app.config.get("DEMO_PASSWORD_RESET"))})
+
+
+@auth_bp.post("/demo-reset-password")
+def demo_reset_password():
+    """DEMO ONLY: set a new password with just the email. Works only if DEMO_PASSWORD_RESET=1."""
+    if not current_app.config.get("DEMO_PASSWORD_RESET"):
+        return jsonify({"error": "Not available"}), 404
+    data = request.get_json(silent=True) or {}
+    email = str(data.get("email") or "").strip().lower()
+    new_pw = str(data.get("password") or "")
+    user = User.query.filter_by(email=email).first()
+    if not user:
+        return jsonify({"error": "No account found with this email"}), 404
+    if len(new_pw) < 6:
+        return jsonify({"error": "Password must be at least 6 characters"}), 400
+    user.password_hash = bcrypt.hashpw(new_pw.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    db.session.commit()
+    return jsonify({"message": "Password updated. You can sign in now."})
 
 
 @auth_bp.post("/forgot-password")

@@ -14,14 +14,31 @@ export default function LoginPage() {
   const [workspaceName, setWorkspaceName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [demoReset, setDemoReset] = useState(false); // true = set the password right here (demo only)
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  async function openForgot() {
+    setError("");
+    setInfo("");
+    setPassword("");
+    setRepeat("");
+    // The backend setting decides: three fields (demo) or an email link (real use).
+    const res = await apiRequest("/auth/reset-options").catch(() => ({}));
+    setDemoReset(Boolean(res.demo_reset));
+    setMode("forgot");
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
     setInfo("");
+    if (mode === "forgot" && demoReset && password !== repeat) {
+      setError("The two passwords are not the same");
+      return;
+    }
     setSubmitting(true);
     try {
       if (mode === "login") {
@@ -30,6 +47,15 @@ export default function LoginPage() {
       } else if (mode === "register") {
         await register(name, email, password, workspaceName);
         navigate("/dashboard");
+      } else if (demoReset) {
+        const res = await apiRequest("/auth/demo-reset-password", {
+          method: "POST",
+          body: JSON.stringify({ email, password }),
+        });
+        setPassword("");
+        setRepeat("");
+        setMode("login");
+        setInfo(res.message);
       } else {
         const res = await apiRequest("/auth/forgot-password", {
           method: "POST",
@@ -147,6 +173,34 @@ export default function LoginPage() {
             />
           </div>
 
+          {mode === "forgot" && demoReset && (
+            <>
+              <div>
+                <label className="block text-[var(--text-secondary)] mb-1">New Password</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="nx-input w-full"
+                />
+              </div>
+              <div>
+                <label className="block text-[var(--text-secondary)] mb-1">Repeat Password</label>
+                <input
+                  type="password"
+                  required
+                  autoComplete="new-password"
+                  value={repeat}
+                  onChange={(e) => setRepeat(e.target.value)}
+                  className="nx-input w-full"
+                />
+              </div>
+            </>
+          )}
+
           {mode !== "forgot" && (
             <div>
               <div className="flex items-center justify-between mb-1">
@@ -154,7 +208,7 @@ export default function LoginPage() {
                 {mode === "login" && (
                   <button
                     type="button"
-                    onClick={() => setMode("forgot")}
+                    onClick={openForgot}
                     className="text-[11px] text-[var(--accent)] hover:underline cursor-pointer"
                   >
                     Forgot password?
@@ -178,6 +232,8 @@ export default function LoginPage() {
               ? "Sign In"
               : mode === "register"
               ? "Create Workspace"
+              : demoReset
+              ? "Change Password"
               : "Send Reset Link"}
           </button>
         </form>

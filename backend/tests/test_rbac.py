@@ -127,6 +127,7 @@ def test_each_role_opens_only_its_own_pages(team):
 OPEN_ROUTES = {
     "/api/health",
     "/api/auth/register", "/api/auth/login", "/api/auth/forgot-password",
+    "/api/auth/reset-options", "/api/auth/demo-reset-password",
     "/api/auth/me", "/api/auth/profile", "/api/auth/change-password", "/api/auth/preferences",
     "/api/auth/verify-email", "/api/auth/resend-verification", "/api/auth/reset-password",
     "/api/auth/workspaces", "/api/auth/workspace/accept-invite", "/api/auth/workspace/invite-info",

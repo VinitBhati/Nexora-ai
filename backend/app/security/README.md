@@ -9,6 +9,8 @@ Every protected request passes two checks.
 
 `tokens.py` makes sure a reset or verify link works only on its own route, never as a login. A reset link works once, for 1 hour. An invite link works once, for 7 days, and only for the invited email. Without a mail server the links are printed in the backend terminal.
 
+**Before deploy:** remove `DEMO_PASSWORD_RESET=1` from `.env`. It lets anyone change a password with just the email, so it is only for a demo on your own computer.
+
 ## Who can open what
 
 | Role | Modules | Rows |

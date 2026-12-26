@@ -47,6 +47,10 @@ class Config:
     JWT_SECRET_KEY = _secret_key("JWT_SECRET_KEY")
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=12)
 
+    # DEMO ONLY: lets anyone set a new password by typing just the email.
+    # Never turn this on for a deployed app. When off, the safe email link is used.
+    DEMO_PASSWORD_RESET = os.getenv("DEMO_PASSWORD_RESET", "0") == "1"
+
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL", "sqlite:///nexora_dev.db")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 

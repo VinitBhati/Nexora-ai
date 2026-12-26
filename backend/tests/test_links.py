@@ -97,6 +97,22 @@ def test_login_and_expired_link_cannot_reset(app, client, reset_link):
     assert res.status_code == 401 and "expired" in res.get_json()["error"]
 
 
+def test_demo_reset_is_off_unless_the_setting_is_on(app, client):
+    register(client, "asha")
+    send = lambda email, pw: client.post("/api/auth/demo-reset-password", json={"email": email, "password": pw}).status_code
+    mode = lambda: client.get("/api/auth/reset-options").get_json()["demo_reset"]
+    assert mode() is False and send("asha@test.io", "new-password") == 404
+    assert login(client, "asha", "password123").status_code == 200
+
+    app.config["DEMO_PASSWORD_RESET"] = True
+    assert mode() is True
+    assert send("nobody@test.io", "new-password") == 404
+    assert send("asha@test.io", "123") == 400
+    assert send(" Asha@Test.io ", "new-password") == 200
+    assert login(client, "asha", "password123").status_code == 401
+    assert login(client, "asha", "new-password").status_code == 200
+
+
 # ---------- Invitations ----------
 
 def test_new_person_joins_the_company_without_an_extra_one(app, client, invite):
