@@ -192,10 +192,20 @@ def upload_media(ws_id, member):
     }), 201
 
 
-@ops_bp.get("/media/files/<int:ws_id>/<path:filename>")
-def serve_media_file(ws_id, filename):
+@ops_bp.get("/media/files/<int:file_ws_id>/<path:filename>")
+@require_permission("media.read")
+def serve_media_file(ws_id, member, file_ws_id, filename):
+    """Send a file only to a logged-in user of the same workspace."""
+    asset = None
+    if file_ws_id == ws_id:
+        asset = MediaAsset.query.filter_by(workspace_id=ws_id, filename=filename).first()
+    if not asset:
+        return jsonify({"error": "File not found"}), 404
     upload_dir = os.path.join(current_app.config["UPLOAD_FOLDER"], str(ws_id))
-    return send_from_directory(upload_dir, filename)
+    response = send_from_directory(upload_dir, asset.filename)
+    response.headers["X-Content-Type-Options"] = "nosniff"  # the browser must not guess another file type
+    response.headers["Cache-Control"] = "private, no-store"  # do not keep a copy after logout
+    return response
 
 
 @ops_bp.delete("/media/<int:asset_id>")

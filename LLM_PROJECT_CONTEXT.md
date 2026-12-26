@@ -20,7 +20,7 @@
 cd backend
 .\.venv\Scripts\python.exe run.py
 ```
-- Entrypoint: `backend/run.py` loads `.env` and calls `create_app()`.
+- Entrypoint: `backend/run.py` calls `create_app()`. `backend/app/config.py` loads `backend/.env` first. Debug is off unless `FLASK_DEBUG=1`.
 - On startup, `create_app()` runs `ensure_schema_updates()` and `seed_demo_data()` (skipped when `TESTING=True`).
 - Health check: `GET http://localhost:5000/api/health` → `{"status": "ok", "service": "nexora-ai-api"}`.
 

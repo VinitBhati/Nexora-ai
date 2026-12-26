@@ -131,7 +131,6 @@ OPEN_ROUTES = {
     "/api/auth/verify-email", "/api/auth/resend-verification", "/api/auth/reset-password",
     "/api/auth/workspaces", "/api/auth/workspace/accept-invite",
     "/api/forms/public/<slug>/submit",
-    "/api/media/files/<int:ws_id>/<path:filename>",  # known gap, planned for a later step
 }
 
 

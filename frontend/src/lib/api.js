@@ -49,3 +49,13 @@ export async function apiUpload(path, formData) {
   }
   return data;
 }
+
+// Load a protected file (such as an uploaded image) with the user's login.
+// A normal <img src="..."> cannot send the login, so the file is fetched here first.
+export async function apiFile(url) {
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${getToken()}`, "X-Workspace-Id": getWorkspaceId() },
+  });
+  if (!res.ok) throw new Error(`Could not load file (${res.status})`);
+  return res.blob();
+}

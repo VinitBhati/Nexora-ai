@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Copy, File, FolderOpen, Trash2, Upload } from "lucide-react";
+import ProtectedImage from "../components/ProtectedImage";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest, apiUpload } from "../lib/api";
@@ -82,7 +83,7 @@ export default function MediaLibraryPage() {
             <div key={a.id} className="nx-card p-3 space-y-2.5">
               <div className="h-32 rounded-lg nx-elevated flex items-center justify-center overflow-hidden">
                 {a.mime_type.startsWith("image/") ? (
-                  <img src={a.url} alt={a.original_name} className="w-full h-full object-cover" />
+                  <ProtectedImage url={a.url} alt={a.original_name} className="w-full h-full object-cover" />
                 ) : (
                   <File className="w-8 h-8 text-[var(--text-muted)]" />
                 )}
