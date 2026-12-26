@@ -29,9 +29,9 @@ Open **`http://localhost:5173`** in your browser.
 ### Screen 1: Sign In / Create Account (`/login`)
 - **What it shows:**
   - **Sign In** and **Create Account** tabs.
-  - Prefilled demo credentials: **`demo@nexora.ai`** / **`nexora123`** (seeded automatically with 3 social accounts, 3 posts, 3 contacts, 3 leads, and 14 days of analytics).
+  - Demo credentials: listed at the bottom of `backend/requirements.txt` (seeded automatically with 3 social accounts, 3 posts, 3 contacts, 3 leads, and 14 days of analytics).
 - **How to test:**
-  1. Click **Sign In** with the prefilled demo account -> redirects to `/dashboard`.
+  1. Type a demo login and click **Sign In** -> redirects to `/dashboard`.
   2. *(Optional)* Sign out (top-right icon), switch to **Create Account**, create a new user + workspace -> you will see the **Email Verification banner** at the top; click **Verify now (Dev)** to mark the email verified.
 
 ---

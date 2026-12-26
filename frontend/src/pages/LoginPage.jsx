@@ -12,8 +12,8 @@ export default function LoginPage() {
   const [mode, setMode] = useState("login"); // login, register, forgot
   const [name, setName] = useState("");
   const [workspaceName, setWorkspaceName] = useState("");
-  const [email, setEmail] = useState("demo@nexora.ai");
-  const [password, setPassword] = useState("nexora123");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -181,40 +181,6 @@ export default function LoginPage() {
               : "Send Reset Link"}
           </button>
         </form>
-
-        {mode === "login" && (
-          <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2 text-[11px] text-[var(--text-muted)]">
-            <div className="flex items-center justify-between">
-              <span>Quick-fill demo credentials:</span>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail("demo@nexora.ai");
-                    setPassword("nexora123");
-                  }}
-                  className="px-2 py-0.5 rounded nx-elevated hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
-                >
-                  Owner (Admin)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail("user@nexora.ai");
-                    setPassword("user123");
-                  }}
-                  className="px-2 py-0.5 rounded nx-elevated hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
-                >
-                  Standard User
-                </button>
-              </div>
-            </div>
-            <div className="font-mono-num text-[var(--text-secondary)] flex justify-between">
-              <span>demo@nexora.ai / nexora123</span>
-              <span>user@nexora.ai / user123</span>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
