@@ -129,7 +129,7 @@ OPEN_ROUTES = {
     "/api/auth/register", "/api/auth/login", "/api/auth/forgot-password",
     "/api/auth/me", "/api/auth/profile", "/api/auth/change-password", "/api/auth/preferences",
     "/api/auth/verify-email", "/api/auth/resend-verification", "/api/auth/reset-password",
-    "/api/auth/workspaces", "/api/auth/workspace/accept-invite",
+    "/api/auth/workspaces", "/api/auth/workspace/accept-invite", "/api/auth/workspace/invite-info",
     "/api/forms/public/<slug>/submit",
 }
 

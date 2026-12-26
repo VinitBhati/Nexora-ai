@@ -134,7 +134,7 @@ Master/
 
 | Blueprint | Prefix | Key Endpoints |
 |---|---|---|
-| `auth_bp` | `/api/auth` | `POST /register`, `POST /login`, `GET /me`, `PATCH /profile`, `POST /change-password`, `GET/PUT /preferences`, `POST /verify-email`, `POST /resend-verification`, `POST /forgot-password`, `POST /reset-password`, `POST /workspaces`, `PATCH /workspace`, `GET /workspace/members`, `POST /workspace/invite`, `PATCH/DELETE /workspace/members/<id>`, `POST /workspace/accept-invite`, `GET /audit-logs` |
+| `auth_bp` | `/api/auth` | `POST /register`, `POST /login`, `GET /me`, `PATCH /profile`, `POST /change-password`, `GET/PUT /preferences`, `POST /verify-email`, `POST /resend-verification`, `POST /forgot-password`, `POST /reset-password`, `POST /workspaces`, `PATCH /workspace`, `GET /workspace/members`, `POST /workspace/invite`, `PATCH/DELETE /workspace/members/<id>`, `POST /workspace/invite-info`, `POST /workspace/accept-invite`, `GET /audit-logs` |
 | `analytics_bp` | `/api/analytics` | `GET /overview`, `GET /modules`, `GET /export`, `GET/POST /reports` |
 | `ai_bp` | `/api/ai` | `POST /generate-content`, `POST /rewrite`, `POST /smart-reply`, `GET /lead-score/<contact_id>`, `POST /ticket-triage`, `POST /brain/chat`, `POST /brain/execute` |
 | `social_bp` | `/api/social` | `GET /accounts`, `POST /accounts/connect-demo`, `DELETE /accounts/<id>`, `GET/POST /posts`, `PATCH/DELETE /posts/<id>`, `POST /posts/<id>/publish`, `POST /posts/run-scheduled` |

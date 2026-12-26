@@ -55,10 +55,10 @@ export function AuthProvider({ children }) {
     return data;
   }
 
-  async function register(name, email, password, workspaceName) {
+  async function register(name, email, password, workspaceName, inviteToken) {
     const data = await apiRequest("/auth/register", {
       method: "POST",
-      body: JSON.stringify({ name, email, password, workspace_name: workspaceName }),
+      body: JSON.stringify({ name, email, password, workspace_name: workspaceName, invite_token: inviteToken }),
     });
     localStorage.setItem("nexora_token", data.access_token);
     setUser(data.user);
@@ -67,6 +67,17 @@ export function AuthProvider({ children }) {
     localStorage.setItem("nexora_workspace_id", String(data.workspace.id));
     setWorkspaceVersion((v) => v + 1);
     return data;
+  }
+
+  // Join the company from an invite link and open it.
+  async function acceptInvite(token) {
+    const data = await apiRequest("/auth/workspace/accept-invite", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    });
+    localStorage.setItem("nexora_workspace_id", String(data.workspace_id));
+    await loadMe();
+    setWorkspaceVersion((v) => v + 1);
   }
 
   async function createWorkspace(name, industry = "") {
@@ -121,6 +132,7 @@ export function AuthProvider({ children }) {
         loading,
         login,
         register,
+        acceptInvite,
         createWorkspace,
         refreshMe: loadMe,
         verifyEmailNow,

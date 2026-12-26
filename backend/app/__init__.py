@@ -23,6 +23,7 @@ def create_app(config_class=Config) -> Flask:
     from app.blueprints.operations import ops_bp
     from app.blueprints.social import social_bp
     from app.blueprints.tickets import tickets_bp
+    from app.security import tokens  # noqa: F401  (loading it switches on the token rules)
     from app.security.scope import AccessError
 
     app.register_blueprint(auth_bp)

@@ -1,5 +1,6 @@
 """Email service for verification, password reset, and workspace invitations."""
 import logging
+import re
 import smtplib
 from email.message import EmailMessage
 from flask import current_app
@@ -8,14 +9,16 @@ logger = logging.getLogger(__name__)
 
 
 def send_email(to_email: str, subject: str, html_body: str) -> bool:
-    """Send an email via SMTP if configured, otherwise log to console in dev."""
+    """Send an email via SMTP if configured, otherwise show it in the backend terminal."""
     smtp_host = current_app.config.get("SMTP_HOST")
     smtp_user = current_app.config.get("SMTP_USER")
     smtp_pass = current_app.config.get("SMTP_PASS")
     smtp_port = current_app.config.get("SMTP_PORT", 587)
 
     if not smtp_host or not smtp_user:
-        logger.info("[DEV EMAIL] To=%s | Subject=%s | Body=%s", to_email, subject, html_body)
+        # "warning" level, because "info" is hidden when debug mode is off.
+        text = re.sub(r"<[^>]+>", "", html_body)
+        logger.warning("[EMAIL NOT SENT - no mail server] To: %s | %s | %s", to_email, subject, text)
         return True
 
     msg = EmailMessage()

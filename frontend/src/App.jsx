@@ -3,6 +3,7 @@ import AppShell from "./components/AppShell";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { ToastProvider } from "./context/ToastContext";
+import AcceptInvitePage from "./pages/AcceptInvitePage";
 import AIBrainPage from "./pages/AIBrainPage";
 import AnalyticsPage from "./pages/AnalyticsPage";
 import AutomationPage from "./pages/AutomationPage";
@@ -18,6 +19,7 @@ import LoginPage from "./pages/LoginPage";
 import MediaLibraryPage from "./pages/MediaLibraryPage";
 import OverviewPage from "./pages/OverviewPage";
 import PipelinePage from "./pages/PipelinePage";
+import ResetPasswordPage from "./pages/ResetPasswordPage";
 import StudioPage from "./pages/StudioPage";
 import TasksPage from "./pages/TasksPage";
 import TicketsPage from "./pages/TicketsPage";
@@ -74,6 +76,8 @@ export default function App() {
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/accept-invite" element={<AcceptInvitePage />} />
               <Route path="/*" element={<ProtectedRoutes />} />
             </Routes>
           </BrowserRouter>

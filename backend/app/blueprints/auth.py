@@ -17,6 +17,7 @@ from app.models import (
 )
 from app.security.decorators import require_permission
 from app.security.permissions import VALID_ROLES, has_permission, permissions_for
+from app.security.tokens import password_mark
 from app.services.email_service import (
     send_email,
     send_password_reset_email,
@@ -53,6 +54,29 @@ def _seed_default_stages(workspace_id: int):
         db.session.add(PipelineStage(workspace_id=workspace_id, name=name, position=pos, color=color))
 
 
+def _find_invite(raw_token):
+    """Return (invitation, None) for a usable invite link, or (None, error response)."""
+    inv = None
+    if raw_token and isinstance(raw_token, str):
+        inv = WorkspaceInvitation.query.filter_by(token_hash=_hash_token(raw_token), status="pending").first()
+    if not inv:
+        return None, (jsonify({"error": "This invitation is not valid or was already used"}), 404)
+    exp = inv.expires_at
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if exp < datetime.now(timezone.utc):
+        inv.status = "expired"
+        db.session.commit()
+        return None, (jsonify({"error": "This invitation has expired. Please ask for a new one."}), 410)
+    return inv, None
+
+
+def _tell_inviter(inv):
+    inviter = db.session.get(User, inv.invited_by)
+    if inviter:
+        send_email(inviter.email, "Workspace invitation accepted", f"<p>{inv.email} joined your workspace.</p>")
+
+
 @auth_bp.post("/register")
 def register():
     data = request.get_json(silent=True) or {}
@@ -63,6 +87,16 @@ def register():
 
     if not name or not email or len(password) < 6:
         return jsonify({"error": "Name, valid email, and password (min 6 chars) are required"}), 400
+
+    # Someone who registers from an invite link joins that company instead of getting a new one.
+    inv = None
+    if data.get("invite_token"):
+        inv, error = _find_invite(data["invite_token"])
+        if error:
+            return error
+        if inv.email != email:
+            return jsonify({"error": "This invitation is for a different email address"}), 403
+
     if User.query.filter_by(email=email).first():
         return jsonify({"error": "Email already registered"}), 409
 
@@ -71,15 +105,21 @@ def register():
     db.session.add(user)
     db.session.flush()
 
-    ws = Workspace(name=workspace_name, slug=_slugify(workspace_name), owner_id=user.id)
-    db.session.add(ws)
-    db.session.flush()
+    if inv:
+        ws, role = db.session.get(Workspace, inv.workspace_id), inv.role
+        inv.status = "accepted"
+    else:
+        ws, role = Workspace(name=workspace_name, slug=_slugify(workspace_name), owner_id=user.id), "owner"
+        db.session.add(ws)
+        db.session.flush()
+        _seed_default_stages(ws.id)
+        log_audit_event(ws.id, user.id, "workspace.created", "workspace", ws.id, {"name": ws.name})
 
-    db.session.add(WorkspaceMember(workspace_id=ws.id, user_id=user.id, role="owner"))
+    db.session.add(WorkspaceMember(workspace_id=ws.id, user_id=user.id, role=role))
     db.session.add(UserPreference(user_id=user.id))
-    _seed_default_stages(ws.id)
-    log_audit_event(ws.id, user.id, "workspace.created", "workspace", ws.id, {"name": ws.name})
     db.session.commit()
+    if inv:
+        _tell_inviter(inv)
 
     verify_token = create_access_token(identity=str(user.id), additional_claims={"purpose": "verify"})
     send_verification_email(user.email, verify_token)
@@ -93,7 +133,7 @@ def register():
             "email": user.email,
             "email_verified": user.email_verified,
         },
-        "workspace": {"id": ws.id, "name": ws.name, "role": "owner", "permissions": permissions_for("owner")},
+        "workspace": {"id": ws.id, "name": ws.name, "role": role, "permissions": permissions_for(role)},
     }), 201
 
 
@@ -293,7 +333,7 @@ def forgot_password():
     if user:
         token = create_access_token(
             identity=str(user.id),
-            additional_claims={"purpose": "reset"},
+            additional_claims={"purpose": "reset", "pw": password_mark(user)},
             expires_delta=timedelta(hours=1),
         )
         send_password_reset_email(user.email, token)
@@ -306,13 +346,15 @@ def reset_password():
     claims = get_jwt()
     if claims.get("purpose") != "reset":
         return jsonify({"error": "Invalid reset token"}), 403
+    user = User.query.get(get_current_user_id())
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    if claims.get("pw") != password_mark(user):
+        return jsonify({"error": "This link was already used. Please ask for a new one."}), 410
     data = request.get_json(silent=True) or {}
     new_pw = data.get("password") or ""
     if len(new_pw) < 6:
         return jsonify({"error": "Password must be at least 6 characters"}), 400
-    user = User.query.get(get_current_user_id())
-    if not user:
-        return jsonify({"error": "User not found"}), 404
     user.password_hash = bcrypt.hashpw(new_pw.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
     db.session.commit()
     return jsonify({"message": "Password updated"})
@@ -425,6 +467,9 @@ def invite_member(ws_id, member):
     if not email or role not in (VALID_ROLES - {"owner"}):
         return jsonify({"error": "Valid email and role required"}), 400
 
+    # Only the newest link works. An older link could still give the old role.
+    WorkspaceInvitation.query.filter_by(workspace_id=ws_id, email=email, status="pending").update({"status": "replaced"})
+
     raw_token = secrets.token_urlsafe(24)
     inv = WorkspaceInvitation(
         workspace_id=ws_id,
@@ -476,36 +521,42 @@ def remove_member(ws_id, current_member, member_id):
     return jsonify({"message": "Member removed"})
 
 
+@auth_bp.post("/workspace/invite-info")
+def invite_info():
+    """What the Accept Invite page shows before login. Only someone who has the link can ask."""
+    data = request.get_json(silent=True) or {}
+    inv, error = _find_invite(data.get("token"))
+    if error:
+        return error
+    ws = db.session.get(Workspace, inv.workspace_id)
+    return jsonify({
+        "email": inv.email,
+        "role": inv.role,
+        "workspace_name": ws.name,
+        "has_account": User.query.filter_by(email=inv.email).first() is not None,
+    })
+
+
 @auth_bp.post("/workspace/accept-invite")
 @jwt_required()
 def accept_invite():
     data = request.get_json(silent=True) or {}
-    raw_token = data.get("token") or ""
-    if not raw_token:
-        return jsonify({"error": "Invitation token required"}), 400
+    inv, error = _find_invite(data.get("token"))
+    if error:
+        return error
 
-    inv = WorkspaceInvitation.query.filter_by(token_hash=_hash_token(raw_token), status="pending").first()
-    if not inv:
-        return jsonify({"error": "Invalid or expired invitation"}), 404
+    user = db.session.get(User, get_current_user_id())
+    if not user or user.email != inv.email:
+        return jsonify({"error": "This invitation is for a different email address"}), 403
 
-    exp = inv.expires_at
-    if exp.tzinfo is None:
-        exp = exp.replace(tzinfo=timezone.utc)
-    if exp < datetime.now(timezone.utc):
-        inv.status = "expired"
-        db.session.commit()
-        return jsonify({"error": "Invitation has expired"}), 410
-
-    user_id = get_current_user_id()
-    existing = WorkspaceMember.query.filter_by(workspace_id=inv.workspace_id, user_id=user_id).first()
+    existing = WorkspaceMember.query.filter_by(workspace_id=inv.workspace_id, user_id=user.id).first()
     if not existing:
-        db.session.add(WorkspaceMember(workspace_id=inv.workspace_id, user_id=user_id, role=inv.role))
+        db.session.add(WorkspaceMember(workspace_id=inv.workspace_id, user_id=user.id, role=inv.role))
     inv.status = "accepted"
     db.session.commit()
 
-    inviter = User.query.get(inv.invited_by)
-    if inviter:
-        send_email(inviter.email, "Workspace invitation accepted", f"<p>{inv.email} joined your workspace.</p>")
+    if not existing:
+        _tell_inviter(inv)
     return jsonify({"message": "Invitation accepted", "workspace_id": inv.workspace_id})
 
 

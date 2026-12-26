@@ -5,6 +5,10 @@ Every protected request passes two checks.
 1. **May this role do this?** `@require_permission("contacts.read")` in `decorators.py` looks up the table in `permissions.py`. If not allowed: **403**.
 2. **Which rows may this user see?** `scoped_query()` and `find_visible()` in `scope.py`. Owner, admin and manager see all rows of their workspace. Everyone else sees only rows assigned to them. A hidden record gives **404**, the same as a record that does not exist.
 
+## Links sent by email
+
+`tokens.py` makes sure a reset or verify link works only on its own route, never as a login. A reset link works once, for 1 hour. An invite link works once, for 7 days, and only for the invited email. Without a mail server the links are printed in the backend terminal.
+
 ## Who can open what
 
 | Role | Modules | Rows |
