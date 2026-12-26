@@ -75,3 +75,9 @@ def test_customer_who_already_has_an_owner_is_not_moved():
         seed_demo_team()
         assert Contact.query.filter_by(email="arjun@veloxlabs.io").first().assigned_to == owner.id
         db.drop_all()
+
+
+def test_member_list_says_who_can_have_customers(app):
+    members = _demo(app, "manager")("/auth/workspace/members")["members"]
+    allowed = {m["role"] for m in members if m["can_have_customers"]}
+    assert allowed == {"owner", "manager", "sales_rep"}

@@ -30,6 +30,11 @@ export default function ContactsPage() {
   const [ixType, setIxType] = useState("comment");
   const [smartReply, setSmartReply] = useState("");
 
+  // Only owner, admin and manager can give a customer to someone.
+  const canAssign = can("records.assign");
+  const [team, setTeam] = useState([]);
+  const [assigning, setAssigning] = useState(false);
+
   async function loadContacts() {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
@@ -41,6 +46,41 @@ export default function ContactsPage() {
   useEffect(() => {
     loadContacts().catch((e) => toast.error(e.message));
   }, [q, stageFilter, workspaceVersion]);
+
+  useEffect(() => {
+    if (!canAssign) {
+      setTeam([]);
+      return;
+    }
+    apiRequest("/auth/workspace/members")
+      .then((data) => setTeam(data.members || []))
+      .catch((e) => toast.error(e.message));
+  }, [canAssign, workspaceVersion]);
+
+  async function handleAssign(value) {
+    const contact = selected360.contact;
+    const userId = value ? Number(value) : null;
+    setAssigning(true);
+    try {
+      const res = await apiRequest(`/crm/contacts/${contact.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ assigned_to: userId }),
+      });
+      setSelected360((prev) =>
+        prev?.contact.id === contact.id
+          ? { ...prev, contact: { ...prev.contact, assigned_to: res.contact.assigned_to } }
+          : prev
+      );
+      const person = team.find((m) => m.user_id === userId);
+      toast.success(
+        person ? `${contact.full_name} is now assigned to ${person.name}` : `${contact.full_name} is not assigned to anyone`
+      );
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setAssigning(false);
+    }
+  }
 
   async function open360(id) {
     setLoading360(true);
@@ -176,6 +216,13 @@ export default function ContactsPage() {
       toast.error(err.message);
     }
     e.target.value = "";
+  }
+
+  // People who can open customers, plus the current person even if their role changed or they left.
+  const currentId = selected360?.contact.assigned_to;
+  const assignees = team.filter((m) => m.can_have_customers || m.user_id === currentId);
+  if (currentId && !assignees.some((m) => m.user_id === currentId)) {
+    assignees.push({ user_id: currentId, name: "Former member", role: "no access" });
   }
 
   return (
@@ -428,6 +475,24 @@ export default function ContactsPage() {
                   <div className="text-[var(--text-muted)]">Churn Risk</div>
                   <div className="capitalize font-medium mt-0.5">{selected360.ai_intelligence.churn_risk}</div>
                 </div>
+                {canAssign && (
+                  <label className="col-span-2 block">
+                    <div className="text-[var(--text-muted)]">Assigned to</div>
+                    <select
+                      value={selected360.contact.assigned_to || ""}
+                      onChange={(e) => handleAssign(e.target.value)}
+                      disabled={assigning}
+                      className="nx-input w-full mt-1"
+                    >
+                      <option value="">No one yet</option>
+                      {assignees.map((m) => (
+                        <option key={m.user_id} value={m.user_id}>
+                          {m.name} ({m.role.replace("_", " ")})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
 
               {/* AI Intelligence */}

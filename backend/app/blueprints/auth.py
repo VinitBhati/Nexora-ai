@@ -392,7 +392,15 @@ def list_workspace_members(ws_id, member):
         invites = WorkspaceInvitation.query.filter_by(workspace_id=ws_id, status="pending").all()
     return jsonify({
         "members": [
-            {"id": m.id, "user_id": u.id, "name": u.name, "email": u.email, "role": m.role}
+            {
+                "id": m.id,
+                "user_id": u.id,
+                "name": u.name,
+                "email": u.email,
+                "role": m.role,
+                # Support or marketing cannot open customers, so a customer should not be given to them.
+                "can_have_customers": has_permission(m.role, "contacts.read"),
+            }
             for m, u in rows
         ],
         "invitations": [
