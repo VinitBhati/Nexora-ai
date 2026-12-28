@@ -29,6 +29,7 @@ from app.security.scope import (
     scoped_query,
 )
 from app.utils.auth_helpers import log_audit_event
+from app.utils.parsing import InputError, parse_email, parse_int, parse_number
 
 crm_bp = Blueprint("crm", __name__, url_prefix="/api/crm")
 
@@ -110,7 +111,7 @@ def create_contact(ws_id, member):
     if not full_name:
         return jsonify({"error": "full_name is required"}), 400
 
-    email = (data.get("email") or "").strip().lower() or None
+    email = parse_email(data.get("email"))
     if email and Contact.query.filter_by(workspace_id=ws_id, email=email).first():
         return jsonify({"error": f"Duplicate contact with email {email} already exists"}), 409
 
@@ -135,7 +136,7 @@ def create_contact(ws_id, member):
         company=company_name,
         source=data.get("source") or "manual",
         lifecycle_stage=data.get("lifecycle_stage") or "lead",
-        lead_score=int(data.get("lead_score") or 20),
+        lead_score=parse_int(data.get("lead_score") or 20, "Lead score", high=100),
         tags=data.get("tags") or [],
         custom_fields=data.get("custom_fields") or {},
         communication_pref=data.get("communication_pref") or "email",
@@ -179,11 +180,13 @@ def update_contact(ws_id, member, contact_id):
     if not c:
         return jsonify({"error": "Contact not found"}), 404
     data = request.get_json(silent=True) or {}
-    for field in ("full_name", "email", "phone", "company", "source", "lifecycle_stage", "notes", "communication_pref", "churn_risk"):
+    for field in ("full_name", "phone", "company", "source", "lifecycle_stage", "notes", "communication_pref", "churn_risk"):
         if field in data:
             setattr(c, field, data[field])
+    if "email" in data:
+        c.email = parse_email(data["email"])
     if "lead_score" in data:
-        c.lead_score = max(0, min(100, int(data["lead_score"])))
+        c.lead_score = parse_int(data["lead_score"], "Lead score", high=100)
     if "tags" in data:
         c.tags = data["tags"] or []
     if "custom_fields" in data:
@@ -318,7 +321,12 @@ def import_contacts(ws_id, member):
     skipped = 0
     for row in rows:
         name = (row.get("full_name") or "").strip()
-        email = (row.get("email") or "").strip().lower() or None
+        try:
+            email = parse_email(row.get("email"))
+            lead_score = parse_int(row.get("lead_score") or 25, "Lead score", high=100)
+        except InputError:  # one bad row must not stop the whole import
+            skipped += 1
+            continue
         if not name:
             skipped += 1
             continue
@@ -335,7 +343,7 @@ def import_contacts(ws_id, member):
                 company=row.get("company"),
                 source=row.get("source") or "import",
                 lifecycle_stage=row.get("lifecycle_stage") or "lead",
-                lead_score=int(row.get("lead_score") or 25),
+                lead_score=lead_score,
             )
         )
         created += 1
@@ -502,7 +510,7 @@ def create_lead(ws_id, member):
     if not contact_id or not stage_id or not title:
         return jsonify({"error": "contact_id, stage_id, and title are required"}), 400
 
-    contact = find_visible(Contact, ws_id, member, int(contact_id))
+    contact = find_visible(Contact, ws_id, member, parse_int(contact_id, "Customer"))
     if not contact:
         return jsonify({"error": "Contact not found"}), 404
 
@@ -518,8 +526,8 @@ def create_lead(ws_id, member):
         stage_id=resolve_stage_id(ws_id, stage_id),
         campaign_id=resolve_campaign_id(ws_id, data.get("campaign_id")),
         title=title,
-        estimated_value=float(data.get("estimated_value") or 0),
-        probability=int(data.get("probability") or 25),
+        estimated_value=parse_number(data.get("estimated_value"), "Deal value"),
+        probability=parse_int(data.get("probability") or 25, "Probability", high=100),
         source=data.get("source") or contact.source or "manual",
         assigned_to=assigned_to,
         notes=data.get("notes"),
@@ -577,9 +585,9 @@ def update_lead(ws_id, member, lead_id):
         if field in data:
             setattr(lead, field, data[field])
     if "estimated_value" in data:
-        lead.estimated_value = float(data["estimated_value"] or 0)
+        lead.estimated_value = parse_number(data["estimated_value"], "Deal value")
     if "probability" in data:
-        lead.probability = int(data["probability"] or 25)
+        lead.probability = parse_int(data["probability"] or 25, "Probability", high=100)
     if "assigned_to" in data:
         lead.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "leads.read")
     db.session.commit()

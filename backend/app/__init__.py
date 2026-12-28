@@ -25,6 +25,7 @@ def create_app(config_class=Config) -> Flask:
     from app.blueprints.tickets import tickets_bp
     from app.security import tokens  # noqa: F401  (loading it switches on the token rules)
     from app.security.scope import AccessError
+    from app.utils.parsing import InputError
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(social_bp)
@@ -43,6 +44,12 @@ def create_app(config_class=Config) -> Flask:
     def handle_access_error(err):
         db.session.rollback()
         return jsonify({"error": err.message}), err.status_code
+
+    # Turns a typing mistake (wrong date, number or email) into a clear message.
+    @app.errorhandler(InputError)
+    def handle_input_error(err):
+        db.session.rollback()
+        return jsonify({"error": err.message}), 400
 
     @app.get("/api/health")
     def health():

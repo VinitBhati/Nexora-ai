@@ -7,6 +7,7 @@ from app.services.automation_engine import trigger_workflows
 from app.services.email_service import send_email
 from app.security.decorators import require_permission
 from app.security.scope import resolve_contact_id, scoped_query
+from app.utils.parsing import parse_email, parse_int
 
 comm_bp = Blueprint("communications", __name__, url_prefix="/api")
 
@@ -81,7 +82,7 @@ def list_email_logs(ws_id, member):
 @require_permission("email.send")
 def send_crm_email(ws_id, member):
     data = request.get_json(silent=True) or {}
-    to_email = (data.get("to_email") or "").strip()
+    to_email = parse_email(data.get("to_email"))
     subject = (data.get("subject") or "").strip()
     body_html = (data.get("body_html") or "").strip()
     if not to_email or not subject or not body_html:
@@ -92,7 +93,7 @@ def send_crm_email(ws_id, member):
     log = EmailLog(
         workspace_id=ws_id,
         contact_id=contact_id,
-        template_id=int(data["template_id"]) if data.get("template_id") else None,
+        template_id=parse_int(data.get("template_id"), "Template", default=None),
         to_email=to_email,
         subject=subject,
         body_preview=body_html[:300],
@@ -172,7 +173,7 @@ def submit_public_form(slug):
         return jsonify({"error": "Form not found or inactive"}), 404
     data = request.get_json(silent=True) or {}
     full_name = (data.get("full_name") or data.get("name") or "Web Lead").strip()
-    email = (data.get("email") or "").strip().lower() or None
+    email = parse_email(data.get("email"))
 
     contact = Contact.query.filter_by(workspace_id=f.workspace_id, email=email).first() if email else None
     if not contact:

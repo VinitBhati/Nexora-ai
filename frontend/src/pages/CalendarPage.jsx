@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Calendar as CalIcon, Play } from "lucide-react";
+import { Calendar as CalIcon, ChevronLeft, ChevronRight, Play } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
@@ -10,6 +10,7 @@ export default function CalendarPage() {
   const toast = useToast();
   const { team, canAssign, nameOf } = useTeam();
   const [posts, setPosts] = useState([]);
+  const [monthOffset, setMonthOffset] = useState(0); // 0 = this month, -1 = last month, 1 = next month
   const [person, setPerson] = useState(""); // "" = all people, "none" = no one yet, or a user id
 
   async function load() {
@@ -32,8 +33,9 @@ export default function CalendarPage() {
   }
 
   const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth();
+  const shown = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1); // JS also changes the year when needed
+  const year = shown.getFullYear();
+  const month = shown.getMonth();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const firstDay = new Date(year, month, 1).getDay();
 
@@ -63,13 +65,19 @@ export default function CalendarPage() {
         <div>
           <h1 className="text-lg font-semibold tracking-tight flex items-center gap-2">
             <CalIcon className="w-5 h-5 text-[var(--accent)]" />
-            Content Calendar — {now.toLocaleString("default", { month: "long", year: "numeric" })}
+            Content Calendar — {shown.toLocaleString("default", { month: "long", year: "numeric" })}
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             Visual schedule of drafts, scheduled posts, and published content
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button onClick={() => setMonthOffset(monthOffset - 1)} aria-label="Previous month" title="Previous month" className="nx-btn-secondary">
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+          <button onClick={() => setMonthOffset(monthOffset + 1)} aria-label="Next month" title="Next month" className="nx-btn-secondary">
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
           {canAssign && (
             <select
               aria-label="Show posts of"
@@ -102,7 +110,7 @@ export default function CalendarPage() {
         <div className="grid grid-cols-7 gap-2">
           {cells.map((day, idx) => {
             const dayPosts = postsForDay(day);
-            const isToday = day === now.getDate();
+            const isToday = monthOffset === 0 && day === now.getDate();
             return (
               <div
                 key={idx}

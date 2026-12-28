@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import AssignSelect from "../components/AssignSelect";
 import { useAuth } from "../context/AuthContext";
+import { useConfirm } from "../context/ConfirmContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
 import { useTeam } from "../lib/useTeam";
@@ -9,6 +10,7 @@ import { useTeam } from "../lib/useTeam";
 export default function PipelinePage() {
   const { workspaceVersion, can } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const { team, canAssign, assign } = useTeam();
 
   const [stages, setStages] = useState([]);
@@ -85,9 +87,10 @@ export default function PipelinePage() {
     if (await assign(`/crm/leads/${lead.id}`, lead.title, userId)) load().catch((e) => toast.error(e.message));
   }
 
-  async function deleteLead(leadId) {
+  async function deleteLead(lead) {
+    if (!(await confirm({ title: `Delete the deal "${lead.title}"?` }))) return;
     try {
-      await apiRequest(`/crm/leads/${leadId}`, { method: "DELETE" });
+      await apiRequest(`/crm/leads/${lead.id}`, { method: "DELETE" });
       toast.success("Deal removed");
       load();
     } catch (err) {
@@ -139,7 +142,7 @@ export default function PipelinePage() {
                       <div className="text-xs font-medium leading-snug">{l.title}</div>
                       {can("leads.delete") && (
                         <button
-                          onClick={() => deleteLead(l.id)}
+                          onClick={() => deleteLead(l)}
                           className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer shrink-0"
                         >
                           <Trash2 className="w-3 h-3" />

@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { Copy, File, FolderOpen, Trash2, Upload } from "lucide-react";
 import ProtectedImage from "../components/ProtectedImage";
 import { useAuth } from "../context/AuthContext";
+import { useConfirm } from "../context/ConfirmContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest, apiUpload } from "../lib/api";
 
 export default function MediaLibraryPage() {
   const { workspaceVersion } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const [assets, setAssets] = useState([]);
   const [folder, setFolder] = useState("General");
 
@@ -36,9 +38,10 @@ export default function MediaLibraryPage() {
     e.target.value = "";
   }
 
-  async function handleDelete(id) {
+  async function handleDelete(asset) {
+    if (!(await confirm({ title: `Delete the file "${asset.original_name}"?` }))) return;
     try {
-      await apiRequest(`/media/${id}`, { method: "DELETE" });
+      await apiRequest(`/media/${asset.id}`, { method: "DELETE" });
       toast.success("Asset deleted");
       load();
     } catch (err) {
@@ -103,7 +106,7 @@ export default function MediaLibraryPage() {
                     <Copy className="w-3.5 h-3.5" />
                   </button>
                   <button
-                    onClick={() => handleDelete(a.id)}
+                    onClick={() => handleDelete(a)}
                     className="hover:text-rose-500 cursor-pointer"
                     title="Delete"
                   >

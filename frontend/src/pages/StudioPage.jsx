@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Calendar, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
 import AssignSelect from "../components/AssignSelect";
 import { useAuth } from "../context/AuthContext";
+import { useConfirm } from "../context/ConfirmContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
 import { useTeam } from "../lib/useTeam";
@@ -9,6 +10,7 @@ import { useTeam } from "../lib/useTeam";
 export default function StudioPage() {
   const { workspaceVersion } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const { team, canAssign, assign } = useTeam();
 
   const [accounts, setAccounts] = useState([]);
@@ -139,9 +141,10 @@ export default function StudioPage() {
     }
   }
 
-  async function deletePost(id) {
+  async function deletePost(post) {
+    if (!(await confirm({ title: `Delete the post "${post.title}"?` }))) return;
     try {
-      await apiRequest(`/social/posts/${id}`, { method: "DELETE" });
+      await apiRequest(`/social/posts/${post.id}`, { method: "DELETE" });
       toast.success("Post deleted");
       load();
     } catch (err) {
@@ -351,7 +354,7 @@ export default function StudioPage() {
                       </button>
                     )}
                     <button
-                      onClick={() => deletePost(p.id)}
+                      onClick={() => deletePost(p)}
                       className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

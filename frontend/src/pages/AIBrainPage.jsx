@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Bot, Check, Send, Sparkles } from "lucide-react";
+import BoldText from "../components/BoldText";
 import { apiRequest } from "../lib/api";
 import { useToast } from "../context/ToastContext";
 
@@ -91,7 +92,7 @@ export default function AIBrainPage() {
                     : "mr-10 nx-elevated text-[var(--text-primary)]"
                 }`}
               >
-                <div>{m.text}</div>
+                <div>{m.role === "user" ? m.text : <BoldText text={m.text} />}</div>
                 {m.data_period && (
                   <div className="mt-2.5 pt-2 border-t border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)] flex flex-wrap gap-2">
                     <span>Period: {m.data_period}</span>

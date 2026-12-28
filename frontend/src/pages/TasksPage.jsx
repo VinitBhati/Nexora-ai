@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckSquare, Plus, Trash2, X } from "lucide-react";
 import AssignSelect from "../components/AssignSelect";
 import { useAuth } from "../context/AuthContext";
+import { useConfirm } from "../context/ConfirmContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
 import { useTeam } from "../lib/useTeam";
@@ -16,6 +17,7 @@ const STATUSES = [
 export default function TasksPage() {
   const { workspaceVersion } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const { team, canAssign, assign } = useTeam();
   const [tasks, setTasks] = useState([]);
   const [showAdd, setShowAdd] = useState(false);
@@ -56,9 +58,10 @@ export default function TasksPage() {
     if (await assign(`/tasks/${task.id}`, task.title, userId)) load().catch((e) => toast.error(e.message));
   }
 
-  async function deleteTask(id) {
+  async function deleteTask(task) {
+    if (!(await confirm({ title: `Delete the task "${task.title}"?` }))) return;
     try {
-      await apiRequest(`/tasks/${id}`, { method: "DELETE" });
+      await apiRequest(`/tasks/${task.id}`, { method: "DELETE" });
       toast.success("Task deleted");
       load();
     } catch (err) {
@@ -98,7 +101,7 @@ export default function TasksPage() {
                   <div key={t.id} className="nx-elevated p-3 rounded-lg space-y-2 text-xs">
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-medium">{t.title}</span>
-                      <button onClick={() => deleteTask(t.id)} className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer">
+                      <button onClick={() => deleteTask(t)} className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer">
                         <Trash2 className="w-3 h-3" />
                       </button>
                     </div>

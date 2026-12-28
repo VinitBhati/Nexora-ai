@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Download, Plus, Search, Sparkles, Trash2, Upload, UserCheck, X } from "lucide-react";
 import AssignSelect from "../components/AssignSelect";
 import { useAuth } from "../context/AuthContext";
+import { useConfirm } from "../context/ConfirmContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest, getToken, getWorkspaceId } from "../lib/api";
 import { useTeam } from "../lib/useTeam";
@@ -9,6 +10,7 @@ import { useTeam } from "../lib/useTeam";
 export default function ContactsPage() {
   const { workspaceVersion, can } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const { team, canAssign, assign } = useTeam();
 
   const [contacts, setContacts] = useState([]);
@@ -134,9 +136,14 @@ export default function ContactsPage() {
     }
   }
 
-  async function handleDelete(id) {
+  async function handleDelete(contact) {
+    const yes = await confirm({
+      title: `Delete ${contact.full_name}?`,
+      message: "All deals of this customer will be deleted too. You cannot undo this.",
+    });
+    if (!yes) return;
     try {
-      await apiRequest(`/crm/contacts/${id}`, { method: "DELETE" });
+      await apiRequest(`/crm/contacts/${contact.id}`, { method: "DELETE" });
       toast.success("Contact deleted");
       setSelected360(null);
       loadContacts();
@@ -405,7 +412,7 @@ export default function ContactsPage() {
             <div className="flex items-center gap-2">
               {selected360 && can("contacts.delete") && (
                 <button
-                  onClick={() => handleDelete(selected360.contact.id)}
+                  onClick={() => handleDelete(selected360.contact)}
                   className="p-1.5 rounded text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                   title="Delete contact"
                 >

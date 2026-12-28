@@ -28,6 +28,7 @@ from app.utils.auth_helpers import (
     get_current_user_id,
     log_audit_event,
 )
+from app.utils.parsing import parse_email
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
@@ -81,7 +82,7 @@ def _tell_inviter(inv):
 def register():
     data = request.get_json(silent=True) or {}
     name = (data.get("name") or "").strip()
-    email = (data.get("email") or "").strip().lower()
+    email = parse_email(data.get("email"))
     password = data.get("password") or ""
     workspace_name = (data.get("workspace_name") or f"{name}'s Workspace").strip()
 
@@ -486,7 +487,7 @@ def list_workspace_members(ws_id, member):
 @require_permission("members.manage")
 def invite_member(ws_id, member):
     data = request.get_json(silent=True) or {}
-    email = (data.get("email") or "").strip().lower()
+    email = parse_email(data.get("email"))
     role = data.get("role") or "editor"
     if not email or role not in (VALID_ROLES - {"owner"}):
         return jsonify({"error": "Valid email and role required"}), 400

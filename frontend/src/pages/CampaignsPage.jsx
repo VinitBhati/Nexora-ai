@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { Megaphone, Plus, Trash2, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useConfirm } from "../context/ConfirmContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
 
 export default function CampaignsPage() {
   const { workspaceVersion, can } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const [campaigns, setCampaigns] = useState([]);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({
@@ -42,9 +44,10 @@ export default function CampaignsPage() {
     }
   }
 
-  async function handleDelete(id) {
+  async function handleDelete(campaign) {
+    if (!(await confirm({ title: `Delete the campaign "${campaign.name}"?` }))) return;
     try {
-      await apiRequest(`/campaigns/${id}`, { method: "DELETE" });
+      await apiRequest(`/campaigns/${campaign.id}`, { method: "DELETE" });
       toast.success("Campaign deleted");
       load();
     } catch (err) {
@@ -84,7 +87,7 @@ export default function CampaignsPage() {
                 <p className="text-xs text-[var(--text-secondary)] mt-1">{c.description || "No description"}</p>
               </div>
               {can("campaigns.delete") && (
-                <button onClick={() => handleDelete(c.id)} className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer">
+                <button onClick={() => handleDelete(c)} className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer">
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               )}

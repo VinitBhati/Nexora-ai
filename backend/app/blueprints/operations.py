@@ -1,7 +1,6 @@
 """Operations blueprint: Tasks, Media Library, Notifications, and Global Search."""
 import os
 import uuid
-from datetime import date
 from flask import Blueprint, current_app, jsonify, request, send_from_directory
 from werkzeug.utils import secure_filename
 from app.extensions import db
@@ -27,6 +26,7 @@ from app.security.scope import (
     resolve_contact_id,
     scoped_query,
 )
+from app.utils.parsing import parse_date
 
 ops_bp = Blueprint("operations", __name__, url_prefix="/api")
 
@@ -79,7 +79,7 @@ def create_task(ws_id, member):
         description=data.get("description"),
         status=data.get("status") or "todo",
         priority=data.get("priority") or "medium",
-        due_date=date.fromisoformat(data["due_date"]) if data.get("due_date") else None,
+        due_date=parse_date(data.get("due_date"), "Due date"),
         assigned_to=assigned_to,
         created_by=member.user_id,
         contact_id=resolve_contact_id(ws_id, member, data.get("contact_id")),
@@ -103,7 +103,7 @@ def update_task(ws_id, member, task_id):
         if field in data:
             setattr(t, field, data[field])
     if "due_date" in data:
-        t.due_date = date.fromisoformat(data["due_date"]) if data["due_date"] else None
+        t.due_date = parse_date(data["due_date"], "Due date")
     db.session.commit()
     return jsonify({"task": {"id": t.id, "title": t.title, "status": t.status, "priority": t.priority}})
 

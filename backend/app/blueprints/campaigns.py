@@ -1,9 +1,9 @@
 """Marketing Campaigns blueprint: CRUD, linked posts & leads, budget & ROI metrics."""
-from datetime import date
 from flask import Blueprint, jsonify, request
 from app.extensions import db
 from app.models import Campaign, Lead, Post
 from app.security.decorators import require_permission
+from app.utils.parsing import parse_date, parse_number
 
 campaigns_bp = Blueprint("campaigns", __name__, url_prefix="/api/campaigns")
 
@@ -50,15 +50,19 @@ def create_campaign(ws_id, member):
     name = (data.get("name") or "").strip()
     if not name:
         return jsonify({"error": "Campaign name is required"}), 400
+    start_date = parse_date(data.get("start_date"), "Start date")
+    end_date = parse_date(data.get("end_date"), "End date")
+    if start_date and end_date and end_date < start_date:
+        return jsonify({"error": "End date cannot be before the start date"}), 400
     c = Campaign(
         workspace_id=ws_id,
         name=name,
         description=data.get("description"),
         objective=data.get("objective") or "lead_generation",
         target_audience=data.get("target_audience"),
-        budget=float(data.get("budget") or 0),
-        start_date=date.fromisoformat(data["start_date"]) if data.get("start_date") else None,
-        end_date=date.fromisoformat(data["end_date"]) if data.get("end_date") else None,
+        budget=parse_number(data.get("budget"), "Budget"),
+        start_date=start_date,
+        end_date=end_date,
         status=data.get("status") or "active",
         owner_id=member.user_id,
         created_by=member.user_id,
@@ -79,7 +83,7 @@ def update_campaign(ws_id, _member, campaign_id):
         if field in data:
             setattr(c, field, data[field])
     if "budget" in data:
-        c.budget = float(data["budget"] or 0)
+        c.budget = parse_number(data["budget"], "Budget")
     db.session.commit()
     return jsonify({"campaign": _serialize_campaign(c)})
 

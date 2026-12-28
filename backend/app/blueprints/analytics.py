@@ -20,6 +20,7 @@ from app.models import (
 from app.security.decorators import require_permission
 from app.security.permissions import has_permission
 from app.security.scope import scoped_query, visible_rows
+from app.utils.parsing import parse_int
 
 analytics_bp = Blueprint("analytics", __name__, url_prefix="/api/analytics")
 
@@ -53,17 +54,17 @@ def overview(ws_id, member):
     can_see_customers = has_permission(member.role, "contacts.read")
     can_see_content = has_permission(member.role, "content.read")
 
-    days = int(request.args.get("days", 14))
+    days = parse_int(request.args.get("days"), "Days", default=14, low=1, high=3650)
     platform_filter = (request.args.get("platform") or "").strip().lower()
-    campaign_id = request.args.get("campaign_id")
+    campaign_id = parse_int(request.args.get("campaign_id"), "Campaign", default=None)
 
     cutoff = date.today() - timedelta(days=max(1, days - 1))
 
     posts_all = visible_rows(Post, ws_id, member, "content.read")
     all_leads = visible_rows(Lead, ws_id, member, "leads.read")
     if campaign_id:
-        posts_all = [p for p in posts_all if p.campaign_id == int(campaign_id)]
-        all_leads = [l for l in all_leads if l.campaign_id == int(campaign_id)]
+        posts_all = [p for p in posts_all if p.campaign_id == campaign_id]
+        all_leads = [l for l in all_leads if l.campaign_id == campaign_id]
 
     if platform_filter:
         posts_all = [

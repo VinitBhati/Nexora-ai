@@ -14,6 +14,7 @@ from app.security.scope import (
     scoped_query,
 )
 from app.utils.auth_helpers import log_audit_event
+from app.utils.parsing import parse_datetime, parse_int
 
 social_bp = Blueprint("social", __name__, url_prefix="/api/social")
 
@@ -125,7 +126,7 @@ def list_posts(ws_id, member):
     if status:
         query = query.filter_by(status=status)
     if campaign_id:
-        query = query.filter_by(campaign_id=int(campaign_id))
+        query = query.filter_by(campaign_id=parse_int(campaign_id, "Campaign"))
     posts = query.order_by(Post.created_at.desc()).all()
     return jsonify({"posts": [_serialize_post(p) for p in posts]})
 
@@ -141,8 +142,7 @@ def create_post(ws_id, member):
 
     target_ids = data.get("target_account_ids") or []
     action = (data.get("action") or "draft").lower()
-    scheduled_raw = data.get("scheduled_at")
-    scheduled_dt = datetime.fromisoformat(scheduled_raw.replace("Z", "+00:00")) if scheduled_raw else None
+    scheduled_dt = parse_datetime(data.get("scheduled_at"), "Schedule time")
 
     assigned_to = default_assignee(member)
     if data.get("assigned_to"):
@@ -208,8 +208,7 @@ def update_post(ws_id, member, post_id):
     if "campaign_id" in data:
         post.campaign_id = resolve_campaign_id(ws_id, data["campaign_id"])
     if "scheduled_at" in data:
-        raw = data["scheduled_at"]
-        post.scheduled_at = datetime.fromisoformat(raw.replace("Z", "+00:00")) if raw else None
+        post.scheduled_at = parse_datetime(data["scheduled_at"], "Schedule time")
         if post.scheduled_at and post.status == "draft":
             post.status = "scheduled"
     post.version = (post.version or 1) + 1
