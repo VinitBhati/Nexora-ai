@@ -13,7 +13,10 @@ from app.models import (
     Post,
     SupportTicket,
     Task,
+    WorkspaceMember,
 )
+from app.security.permissions import has_permission
+from app.security.scope import scoped_query, visible_rows
 
 
 POSITIVE_WORDS = {
@@ -283,18 +286,33 @@ def triage_ticket(subject: str, description: str) -> dict:
     }
 
 
-def gather_workspace_context(workspace_id: int) -> dict:
-    """Execute controlled, read-only SQLAlchemy queries to ground Nexora AI Brain."""
+BRAIN_SOURCES = [
+    ("contacts.read", "CRM Contacts & Pipeline"),
+    ("campaigns.read", "Campaigns"),
+    ("content.read", "Social Analytics (14d)"),
+    ("tickets.read", "Support Tickets"),
+    ("tasks.read", "Tasks"),
+]
+
+
+def gather_workspace_context(workspace_id: int, member: WorkspaceMember) -> dict:
+    """Read-only data for Nexora AI Brain. It contains only what this user may see."""
     now = datetime.now(timezone.utc)
-    contacts = Contact.query.filter_by(workspace_id=workspace_id).order_by(Contact.lead_score.desc()).all()
-    open_leads = Lead.query.filter_by(workspace_id=workspace_id, status="open").all()
-    won_leads = Lead.query.filter_by(workspace_id=workspace_id, status="won").all()
-    campaigns = Campaign.query.filter_by(workspace_id=workspace_id).all()
-    posts = Post.query.filter_by(workspace_id=workspace_id).all()
-    tickets = SupportTicket.query.filter_by(workspace_id=workspace_id).all()
-    tasks = Task.query.filter_by(workspace_id=workspace_id).all()
-    conversations = Conversation.query.filter_by(workspace_id=workspace_id).all()
-    daily = AnalyticsDaily.query.filter_by(workspace_id=workspace_id).order_by(AnalyticsDaily.metric_date.desc()).limit(14).all()
+    def rows(model, permission):
+        return visible_rows(model, workspace_id, member, permission)
+
+    contacts = sorted(rows(Contact, "contacts.read"), key=lambda c: c.lead_score or 0, reverse=True)
+    leads = rows(Lead, "leads.read")
+    open_leads = [l for l in leads if l.status == "open"]
+    won_leads = [l for l in leads if l.status == "won"]
+    campaigns = rows(Campaign, "campaigns.read")
+    posts = rows(Post, "content.read")
+    tickets = rows(SupportTicket, "tickets.read")
+    tasks = rows(Task, "tasks.read")
+    conversations = rows(Conversation, "inbox.read")
+    daily = []
+    if has_permission(member.role, "content.read"):
+        daily = AnalyticsDaily.query.filter_by(workspace_id=workspace_id).order_by(AnalyticsDaily.metric_date.desc()).limit(14).all()
 
     campaign_perf = []
     for camp in campaigns:
@@ -312,7 +330,8 @@ def gather_workspace_context(workspace_id: int) -> dict:
         })
 
     negative_ix = (
-        Interaction.query.filter_by(workspace_id=workspace_id, sentiment_label="negative")
+        scoped_query(Interaction, workspace_id, member)
+        .filter(Interaction.sentiment_label == "negative")
         .order_by(Interaction.occurred_at.desc())
         .limit(5)
         .all()
@@ -321,6 +340,12 @@ def gather_workspace_context(workspace_id: int) -> dict:
     return {
         "generated_at": now.isoformat(),
         "data_period": "Last 14 days & current workspace state",
+        "sources": [
+            label for permission, label in BRAIN_SOURCES if has_permission(member.role, permission)
+        ],
+        "hidden_sections": [
+            label for permission, label in BRAIN_SOURCES if not has_permission(member.role, permission)
+        ],
         "totals": {
             "contacts": len(contacts),
             "open_leads": len(open_leads),
@@ -361,9 +386,9 @@ def gather_workspace_context(workspace_id: int) -> dict:
     }
 
 
-def brain_chat(workspace_id: int, question: str) -> dict:
+def brain_chat(workspace_id: int, question: str, member: WorkspaceMember) -> dict:
     """Answer natural-language business questions grounded in real workspace metrics."""
-    ctx = gather_workspace_context(workspace_id)
+    ctx = gather_workspace_context(workspace_id, member)
     q = (question or "").strip()
     ql = q.lower()
 
@@ -384,6 +409,7 @@ def brain_chat(workspace_id: int, question: str) -> dict:
     system = (
         "You are Nexora AI Brain, an enterprise business intelligence assistant. "
         "Answer ONLY using the provided JSON workspace metrics. Cite exact numbers and never invent data. "
+        "If the question is about anything listed in hidden_sections, say the user does not have access to it. "
         "Keep the answer concise, structured with bullet points, and actionable."
     )
     res = _call_groq_chat(system, f"Workspace Data:\n{json.dumps(ctx)}\n\nUser Question: {q}")
@@ -392,7 +418,7 @@ def brain_chat(workspace_id: int, question: str) -> dict:
         return {
             "answer": answer.strip(),
             "data_period": ctx["data_period"],
-            "sources": ["CRM Contacts & Pipeline", "Campaigns", "Social Analytics (14d)", "Support & Tasks"],
+            "sources": ctx["sources"],
             "proposed_action": proposed_action,
             "provider": "groq",
             "model": model,
@@ -402,7 +428,9 @@ def brain_chat(workspace_id: int, question: str) -> dict:
     t = ctx["totals"]
     lines = []
     if "campaign" in ql or "best" in ql or "roi" in ql:
-        if ctx["campaigns"]:
+        if "Campaigns" in ctx["hidden_sections"]:
+            lines.append("You do not have access to campaign data.")
+        elif ctx["campaigns"]:
             best = max(ctx["campaigns"], key=lambda c: c["pipeline_value"])
             lines.append(
                 f"**Top Campaign:** *{best['name']}* ({best['status']}) generated **{best['leads_count']} lead(s)** "
@@ -419,9 +447,12 @@ def brain_chat(workspace_id: int, question: str) -> dict:
                     f"Source: `{lead['source']}`, Stage: `{lead['stage']}`"
                 )
         else:
-            lines.append("No contacts found in this workspace yet.")
+            lines.append("No contacts are available to you yet.")
     elif "complain" in ql or "sentiment" in ql or "negative" in ql or "support" in ql or "ticket" in ql:
-        lines.append(f"**Support & Sentiment Snapshot:** {t['open_tickets']} open ticket(s).")
+        if "Support Tickets" in ctx["hidden_sections"]:
+            lines.append("You do not have access to support tickets. Here is feedback from your own customers.")
+        else:
+            lines.append(f"**Support & Sentiment Snapshot:** {t['open_tickets']} open ticket(s).")
         if ctx["negative_feedback"]:
             lines.append("Recent negative feedback:")
             for fb in ctx["negative_feedback"]:
@@ -437,11 +468,14 @@ def brain_chat(workspace_id: int, question: str) -> dict:
             f"**Workspace Executive Summary:** You have **{t['contacts']} contacts**, **{t['open_leads']} open leads** "
             f"(${t['open_pipeline_value']:,.0f} pipeline), and **{t['won_leads']} won deal(s)** (${t['won_revenue']:,.0f})."
         )
-        lines.append(
-            f"**Social & Operations:** {t['published_posts']} published & {t['scheduled_posts']} scheduled posts "
-            f"({t['impressions_14d']:,} impressions, {t['engagements_14d']:,} engagements in 14d). "
-            f"{t['unread_conversations']} unread inbox message(s), {t['pending_tasks']} pending task(s), and {t['open_tickets']} open ticket(s)."
-        )
+        if ctx["hidden_sections"]:
+            lines.append(f"**Your Work:** {t['pending_tasks']} pending task(s).")
+        else:
+            lines.append(
+                f"**Social & Operations:** {t['published_posts']} published & {t['scheduled_posts']} scheduled posts "
+                f"({t['impressions_14d']:,} impressions, {t['engagements_14d']:,} engagements in 14d). "
+                f"{t['unread_conversations']} unread inbox message(s), {t['pending_tasks']} pending task(s), and {t['open_tickets']} open ticket(s)."
+            )
         if ctx["top_leads"]:
             top = ctx["top_leads"][0]
             lines.append(
@@ -451,7 +485,7 @@ def brain_chat(workspace_id: int, question: str) -> dict:
     return {
         "answer": "\n".join(lines),
         "data_period": ctx["data_period"],
-        "sources": ["CRM Contacts & Pipeline", "Campaigns", "Social Analytics (14d)", "Support & Tasks"],
+        "sources": ctx["sources"],
         "proposed_action": proposed_action,
         "provider": "nexora-local",
         "model": "nexora-brain-grounded-v1",

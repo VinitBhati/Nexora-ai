@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { Play, Plus, Power, Trash2, Workflow, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useConfirm } from "../context/ConfirmContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
 
 export default function AutomationPage() {
   const { workspaceVersion } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const [workflows, setWorkflows] = useState([]);
   const [executions, setExecutions] = useState([]);
   const [showAdd, setShowAdd] = useState(false);
@@ -66,8 +68,13 @@ export default function AutomationPage() {
     }
   }
 
-  async function remove(id) {
-    await apiRequest(`/automation/workflows/${id}`, { method: "DELETE" });
+  async function remove(w) {
+    const yes = await confirm({
+      title: `Delete the workflow "${w.name}"?`,
+      message: "Its run history will be deleted too. You cannot undo this.",
+    });
+    if (!yes) return;
+    await apiRequest(`/automation/workflows/${w.id}`, { method: "DELETE" });
     toast.success("Workflow deleted");
     load();
   }
@@ -114,7 +121,7 @@ export default function AutomationPage() {
                   <button onClick={() => toggle(w.id)} className="p-1.5 rounded nx-elevated cursor-pointer" title="Toggle active">
                     <Power className="w-3.5 h-3.5" />
                   </button>
-                  <button onClick={() => remove(w.id)} className="p-1.5 rounded text-rose-500 hover:bg-rose-500/10 cursor-pointer">
+                  <button onClick={() => remove(w)} className="p-1.5 rounded text-rose-500 hover:bg-rose-500/10 cursor-pointer">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>

@@ -2,15 +2,16 @@ import { useEffect, useState } from "react";
 import { Building, Plus, Settings, Shield, Trash2, User } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { useConfirm } from "../context/ConfirmContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
-import { isAdminRole } from "../lib/roles";
 
 export default function WorkspaceSettingsPage() {
-  const { user, activeWorkspace, createWorkspace, refreshMe, workspaceVersion } = useAuth();
+  const { user, activeWorkspace, createWorkspace, refreshMe, workspaceVersion, can } = useAuth();
   const { theme, setTheme } = useTheme();
   const toast = useToast();
-  const isAdmin = isAdminRole(activeWorkspace?.role);
+  const confirm = useConfirm();
+  const isAdmin = can("workspace.manage");
 
   const [tab, setTab] = useState(isAdmin ? "workspace" : "profile"); // profile, workspace, team, audit
   const [members, setMembers] = useState([]);
@@ -41,8 +42,12 @@ export default function WorkspaceSettingsPage() {
   useEffect(() => {
     setWsName(activeWorkspace?.name || "");
     setWsIndustry(activeWorkspace?.industry || "");
-    loadTeam().catch(() => {});
-    loadAudit();
+    if (isAdmin) {
+      loadTeam().catch(() => {});
+      loadAudit();
+    } else {
+      setTab("profile");
+    }
   }, [workspaceVersion, activeWorkspace?.id]);
 
   async function saveProfile(e) {
@@ -94,9 +99,15 @@ export default function WorkspaceSettingsPage() {
     }
   }
 
-  async function removeMember(id) {
+  async function removeMember(member) {
+    const yes = await confirm({
+      title: `Remove ${member.name} from the team?`,
+      message: "This person will lose access to this workspace. You can invite them again later.",
+      action: "Remove",
+    });
+    if (!yes) return;
     try {
-      await apiRequest(`/auth/workspace/members/${id}`, { method: "DELETE" });
+      await apiRequest(`/auth/workspace/members/${member.id}`, { method: "DELETE" });
       toast.success("Member removed");
       loadTeam();
     } catch (err) {
@@ -195,7 +206,7 @@ export default function WorkspaceSettingsPage() {
                   <div className="flex items-center gap-3">
                     <span className="uppercase text-[10px] px-2 py-0.5 rounded nx-card">{m.role}</span>
                     {m.role !== "owner" && (
-                      <button onClick={() => removeMember(m.id)} className="text-rose-500 cursor-pointer">
+                      <button onClick={() => removeMember(m)} className="text-rose-500 cursor-pointer">
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     )}

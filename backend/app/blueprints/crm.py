@@ -18,7 +18,18 @@ from app.models import (
 )
 from app.services.ai_service import analyze_sentiment, score_lead_explainable
 from app.services.automation_engine import trigger_workflows
-from app.utils.auth_helpers import log_audit_event, require_workspace_role
+from app.security.decorators import require_permission
+from app.security.scope import (
+    default_assignee,
+    find_visible,
+    resolve_assignee,
+    resolve_campaign_id,
+    resolve_company_id,
+    resolve_stage_id,
+    scoped_query,
+)
+from app.utils.auth_helpers import log_audit_event
+from app.utils.parsing import InputError, parse_email, parse_int, parse_number
 
 crm_bp = Blueprint("crm", __name__, url_prefix="/api/crm")
 
@@ -31,6 +42,7 @@ def _serialize_contact(c: Contact, include_interactions: bool = False) -> dict:
         "phone": c.phone,
         "company": c.company,
         "company_id": c.company_id,
+        "assigned_to": c.assigned_to,
         "source": c.source,
         "lifecycle_stage": c.lifecycle_stage,
         "lead_score": c.lead_score,
@@ -70,12 +82,12 @@ def _serialize_contact(c: Contact, include_interactions: bool = False) -> dict:
 
 
 @crm_bp.get("/contacts")
-@require_workspace_role("viewer")
-def list_contacts(ws_id, _member):
+@require_permission("contacts.read")
+def list_contacts(ws_id, member):
     q = (request.args.get("q") or "").strip().lower()
     stage = request.args.get("lifecycle_stage")
     tag = (request.args.get("tag") or "").strip().lower()
-    query = Contact.query.filter_by(workspace_id=ws_id)
+    query = scoped_query(Contact, ws_id, member)
     if stage:
         query = query.filter_by(lifecycle_stage=stage)
     contacts = query.order_by(Contact.lead_score.desc(), Contact.created_at.desc()).all()
@@ -92,26 +104,31 @@ def list_contacts(ws_id, _member):
 
 
 @crm_bp.post("/contacts")
-@require_workspace_role("editor")
+@require_permission("contacts.write")
 def create_contact(ws_id, member):
     data = request.get_json(silent=True) or {}
     full_name = (data.get("full_name") or "").strip()
     if not full_name:
         return jsonify({"error": "full_name is required"}), 400
 
-    email = (data.get("email") or "").strip().lower() or None
+    email = parse_email(data.get("email"))
     if email and Contact.query.filter_by(workspace_id=ws_id, email=email).first():
         return jsonify({"error": f"Duplicate contact with email {email} already exists"}), 409
 
     company_name = (data.get("company") or "").strip() or None
-    company_id = data.get("company_id")
+    company_id = resolve_company_id(ws_id, member, data.get("company_id"))
     if company_name and not company_id:
         comp = Company.query.filter_by(workspace_id=ws_id, name=company_name).first()
         if comp:
             company_id = comp.id
 
+    assigned_to = default_assignee(member)
+    if data.get("assigned_to"):
+        assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "contacts.read")
+
     contact = Contact(
         workspace_id=ws_id,
+        assigned_to=assigned_to,
         company_id=company_id,
         full_name=full_name,
         email=email,
@@ -119,7 +136,7 @@ def create_contact(ws_id, member):
         company=company_name,
         source=data.get("source") or "manual",
         lifecycle_stage=data.get("lifecycle_stage") or "lead",
-        lead_score=int(data.get("lead_score") or 20),
+        lead_score=parse_int(data.get("lead_score") or 20, "Lead score", high=100),
         tags=data.get("tags") or [],
         custom_fields=data.get("custom_fields") or {},
         communication_pref=data.get("communication_pref") or "email",
@@ -148,41 +165,47 @@ def create_contact(ws_id, member):
 
 
 @crm_bp.get("/contacts/<int:contact_id>")
-@require_workspace_role("viewer")
-def get_contact(ws_id, _member, contact_id):
-    c = Contact.query.filter_by(id=contact_id, workspace_id=ws_id).first()
+@require_permission("contacts.read")
+def get_contact(ws_id, member, contact_id):
+    c = find_visible(Contact, ws_id, member, contact_id)
     if not c:
         return jsonify({"error": "Contact not found"}), 404
     return jsonify({"contact": _serialize_contact(c, include_interactions=True)})
 
 
 @crm_bp.patch("/contacts/<int:contact_id>")
-@require_workspace_role("editor")
+@require_permission("contacts.write")
 def update_contact(ws_id, member, contact_id):
-    c = Contact.query.filter_by(id=contact_id, workspace_id=ws_id).first()
+    c = find_visible(Contact, ws_id, member, contact_id)
     if not c:
         return jsonify({"error": "Contact not found"}), 404
     data = request.get_json(silent=True) or {}
-    for field in ("full_name", "email", "phone", "company", "source", "lifecycle_stage", "notes", "communication_pref", "churn_risk"):
+    for field in ("full_name", "phone", "company", "source", "lifecycle_stage", "notes", "communication_pref", "churn_risk"):
         if field in data:
             setattr(c, field, data[field])
+    if "email" in data:
+        c.email = parse_email(data["email"])
     if "lead_score" in data:
-        c.lead_score = max(0, min(100, int(data["lead_score"])))
+        c.lead_score = parse_int(data["lead_score"], "Lead score", high=100)
     if "tags" in data:
         c.tags = data["tags"] or []
     if "custom_fields" in data:
         c.custom_fields = data["custom_fields"] or {}
     if "company_id" in data:
-        c.company_id = data["company_id"]
+        c.company_id = resolve_company_id(ws_id, member, data["company_id"])
+    if "assigned_to" in data:
+        c.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "contacts.read")
+        # Open deals move together with the customer, so the new person sees both.
+        Lead.query.filter_by(workspace_id=ws_id, contact_id=c.id, status="open").update({"assigned_to": c.assigned_to})
     log_audit_event(ws_id, member.user_id, "contact.updated", "contact", c.id, {})
     db.session.commit()
     return jsonify({"contact": _serialize_contact(c, include_interactions=True)})
 
 
 @crm_bp.delete("/contacts/<int:contact_id>")
-@require_workspace_role("admin")
+@require_permission("contacts.delete")
 def delete_contact(ws_id, member, contact_id):
-    c = Contact.query.filter_by(id=contact_id, workspace_id=ws_id).first()
+    c = find_visible(Contact, ws_id, member, contact_id)
     if not c:
         return jsonify({"error": "Contact not found"}), 404
     Lead.query.filter_by(contact_id=c.id, workspace_id=ws_id).delete()
@@ -193,12 +216,14 @@ def delete_contact(ws_id, member, contact_id):
 
 
 @crm_bp.get("/contacts/<int:contact_id>/360")
-@require_workspace_role("viewer")
-def get_contact_360(ws_id, _member, contact_id):
-    c = Contact.query.filter_by(id=contact_id, workspace_id=ws_id).first()
+@require_permission("contacts.read")
+def get_contact_360(ws_id, member, contact_id):
+    c = find_visible(Contact, ws_id, member, contact_id)
     if not c:
         return jsonify({"error": "Contact not found"}), 404
 
+    # The user may see this customer, so they get the customer's full history,
+    # including work done by other team members.
     leads = Lead.query.filter_by(workspace_id=ws_id, contact_id=c.id).all()
     conversations = Conversation.query.filter_by(workspace_id=ws_id, contact_id=c.id).order_by(Conversation.last_message_at.desc()).all()
     tickets = SupportTicket.query.filter_by(workspace_id=ws_id, contact_id=c.id).order_by(SupportTicket.created_at.desc()).all()
@@ -272,9 +297,9 @@ def get_contact_360(ws_id, _member, contact_id):
 
 
 @crm_bp.get("/contacts/export")
-@require_workspace_role("viewer")
-def export_contacts_csv(ws_id, _member):
-    contacts = Contact.query.filter_by(workspace_id=ws_id).order_by(Contact.created_at.desc()).all()
+@require_permission("contacts.export")
+def export_contacts_csv(ws_id, member):
+    contacts = scoped_query(Contact, ws_id, member).order_by(Contact.created_at.desc()).all()
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(["id", "full_name", "email", "phone", "company", "source", "lifecycle_stage", "lead_score"])
@@ -288,15 +313,20 @@ def export_contacts_csv(ws_id, _member):
 
 
 @crm_bp.post("/contacts/import")
-@require_workspace_role("editor")
-def import_contacts(ws_id, _member):
+@require_permission("contacts.write")
+def import_contacts(ws_id, member):
     data = request.get_json(silent=True) or {}
     rows = data.get("contacts") or []
     created = 0
     skipped = 0
     for row in rows:
         name = (row.get("full_name") or "").strip()
-        email = (row.get("email") or "").strip().lower() or None
+        try:
+            email = parse_email(row.get("email"))
+            lead_score = parse_int(row.get("lead_score") or 25, "Lead score", high=100)
+        except InputError:  # one bad row must not stop the whole import
+            skipped += 1
+            continue
         if not name:
             skipped += 1
             continue
@@ -306,13 +336,14 @@ def import_contacts(ws_id, _member):
         db.session.add(
             Contact(
                 workspace_id=ws_id,
+                assigned_to=default_assignee(member),
                 full_name=name,
                 email=email,
                 phone=row.get("phone"),
                 company=row.get("company"),
                 source=row.get("source") or "import",
                 lifecycle_stage=row.get("lifecycle_stage") or "lead",
-                lead_score=int(row.get("lead_score") or 25),
+                lead_score=lead_score,
             )
         )
         created += 1
@@ -321,9 +352,9 @@ def import_contacts(ws_id, _member):
 
 
 @crm_bp.post("/contacts/<int:contact_id>/interactions")
-@require_workspace_role("editor")
-def add_interaction(ws_id, _member, contact_id):
-    c = Contact.query.filter_by(id=contact_id, workspace_id=ws_id).first()
+@require_permission("contacts.write")
+def add_interaction(ws_id, member, contact_id):
+    c = find_visible(Contact, ws_id, member, contact_id)
     if not c:
         return jsonify({"error": "Contact not found"}), 404
 
@@ -357,12 +388,12 @@ def add_interaction(ws_id, _member, contact_id):
 
 
 @crm_bp.get("/companies")
-@require_workspace_role("viewer")
-def list_companies(ws_id, _member):
-    companies = Company.query.filter_by(workspace_id=ws_id).order_by(Company.name.asc()).all()
+@require_permission("companies.read")
+def list_companies(ws_id, member):
+    companies = scoped_query(Company, ws_id, member).order_by(Company.name.asc()).all()
     results = []
     for comp in companies:
-        cnt = Contact.query.filter_by(workspace_id=ws_id, company_id=comp.id).count()
+        cnt = scoped_query(Contact, ws_id, member).filter(Contact.company_id == comp.id).count()
         results.append({
             "id": comp.id,
             "name": comp.name,
@@ -379,7 +410,7 @@ def list_companies(ws_id, _member):
 
 
 @crm_bp.post("/companies")
-@require_workspace_role("editor")
+@require_permission("companies.write")
 def create_company(ws_id, member):
     data = request.get_json(silent=True) or {}
     name = (data.get("name") or "").strip()
@@ -402,9 +433,9 @@ def create_company(ws_id, member):
 
 
 @crm_bp.delete("/companies/<int:company_id>")
-@require_workspace_role("admin")
-def delete_company(ws_id, _member, company_id):
-    comp = Company.query.filter_by(id=company_id, workspace_id=ws_id).first()
+@require_permission("companies.delete")
+def delete_company(ws_id, member, company_id):
+    comp = find_visible(Company, ws_id, member, company_id)
     if not comp:
         return jsonify({"error": "Company not found"}), 404
     db.session.delete(comp)
@@ -413,10 +444,10 @@ def delete_company(ws_id, _member, company_id):
 
 
 @crm_bp.get("/pipeline")
-@require_workspace_role("viewer")
-def get_pipeline(ws_id, _member):
+@require_permission("leads.read")
+def get_pipeline(ws_id, member):
     stages = PipelineStage.query.filter_by(workspace_id=ws_id).order_by(PipelineStage.position.asc()).all()
-    leads = Lead.query.filter_by(workspace_id=ws_id).order_by(Lead.created_at.desc()).all()
+    leads = scoped_query(Lead, ws_id, member).order_by(Lead.created_at.desc()).all()
     campaigns = {c.id: c.name for c in Campaign.query.filter_by(workspace_id=ws_id).all()}
     return jsonify({
         "stages": [
@@ -435,6 +466,7 @@ def get_pipeline(ws_id, _member):
                 "campaign_name": campaigns.get(l.campaign_id),
                 "expected_close_date": l.expected_close_date.isoformat() if l.expected_close_date else None,
                 "status": l.status,
+                "assigned_to": l.assigned_to,
                 "notes": l.notes,
                 "contact": {
                     "id": l.contact.id,
@@ -450,8 +482,8 @@ def get_pipeline(ws_id, _member):
 
 
 @crm_bp.post("/pipeline/stages")
-@require_workspace_role("admin")
-def create_stage(ws_id, _member):
+@require_permission("pipeline.manage")
+def create_stage(ws_id, member):
     data = request.get_json(silent=True) or {}
     name = (data.get("name") or "").strip()
     if not name:
@@ -469,7 +501,7 @@ def create_stage(ws_id, _member):
 
 
 @crm_bp.post("/leads")
-@require_workspace_role("editor")
+@require_permission("leads.write")
 def create_lead(ws_id, member):
     data = request.get_json(silent=True) or {}
     contact_id = data.get("contact_id")
@@ -478,20 +510,26 @@ def create_lead(ws_id, member):
     if not contact_id or not stage_id or not title:
         return jsonify({"error": "contact_id, stage_id, and title are required"}), 400
 
-    contact = Contact.query.filter_by(id=int(contact_id), workspace_id=ws_id).first()
+    contact = find_visible(Contact, ws_id, member, parse_int(contact_id, "Customer"))
     if not contact:
         return jsonify({"error": "Contact not found"}), 404
+
+    # The deal goes to the person who looks after this customer.
+    if data.get("assigned_to"):
+        assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "leads.read")
+    else:
+        assigned_to = contact.assigned_to or member.user_id
 
     lead = Lead(
         workspace_id=ws_id,
         contact_id=contact.id,
-        stage_id=int(stage_id),
-        campaign_id=int(data["campaign_id"]) if data.get("campaign_id") else None,
+        stage_id=resolve_stage_id(ws_id, stage_id),
+        campaign_id=resolve_campaign_id(ws_id, data.get("campaign_id")),
         title=title,
-        estimated_value=float(data.get("estimated_value") or 0),
-        probability=int(data.get("probability") or 25),
+        estimated_value=parse_number(data.get("estimated_value"), "Deal value"),
+        probability=parse_int(data.get("probability") or 25, "Probability", high=100),
         source=data.get("source") or contact.source or "manual",
-        assigned_to=member.user_id,
+        assigned_to=assigned_to,
         notes=data.get("notes"),
         status="open",
     )
@@ -507,7 +545,7 @@ def create_lead(ws_id, member):
             "contact_name": contact.full_name,
             "lead_score": contact.lead_score,
             "source": lead.source,
-            "assigned_to": member.user_id,
+            "assigned_to": assigned_to,
         },
     )
     db.session.commit()
@@ -515,9 +553,9 @@ def create_lead(ws_id, member):
 
 
 @crm_bp.patch("/leads/<int:lead_id>/stage")
-@require_workspace_role("editor")
-def move_lead_stage(ws_id, _member, lead_id):
-    lead = Lead.query.filter_by(id=lead_id, workspace_id=ws_id).first()
+@require_permission("leads.write")
+def move_lead_stage(ws_id, member, lead_id):
+    lead = find_visible(Lead, ws_id, member, lead_id)
     if not lead:
         return jsonify({"error": "Lead not found"}), 404
     data = request.get_json(silent=True) or {}
@@ -537,9 +575,9 @@ def move_lead_stage(ws_id, _member, lead_id):
 
 
 @crm_bp.patch("/leads/<int:lead_id>")
-@require_workspace_role("editor")
-def update_lead(ws_id, _member, lead_id):
-    lead = Lead.query.filter_by(id=lead_id, workspace_id=ws_id).first()
+@require_permission("leads.write")
+def update_lead(ws_id, member, lead_id):
+    lead = find_visible(Lead, ws_id, member, lead_id)
     if not lead:
         return jsonify({"error": "Lead not found"}), 404
     data = request.get_json(silent=True) or {}
@@ -547,17 +585,19 @@ def update_lead(ws_id, _member, lead_id):
         if field in data:
             setattr(lead, field, data[field])
     if "estimated_value" in data:
-        lead.estimated_value = float(data["estimated_value"] or 0)
+        lead.estimated_value = parse_number(data["estimated_value"], "Deal value")
     if "probability" in data:
-        lead.probability = int(data["probability"] or 25)
+        lead.probability = parse_int(data["probability"] or 25, "Probability", high=100)
+    if "assigned_to" in data:
+        lead.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "leads.read")
     db.session.commit()
     return jsonify({"id": lead.id, "title": lead.title, "status": lead.status})
 
 
 @crm_bp.delete("/leads/<int:lead_id>")
-@require_workspace_role("admin")
-def delete_lead(ws_id, _member, lead_id):
-    lead = Lead.query.filter_by(id=lead_id, workspace_id=ws_id).first()
+@require_permission("leads.delete")
+def delete_lead(ws_id, member, lead_id):
+    lead = find_visible(Lead, ws_id, member, lead_id)
     if not lead:
         return jsonify({"error": "Lead not found"}), 404
     db.session.delete(lead)

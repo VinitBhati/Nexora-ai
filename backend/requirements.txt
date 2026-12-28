@@ -1,3 +1,6 @@
+# ---------------------------------------------------------------
+# Python packages. Install with: pip install -r requirements.txt
+# ---------------------------------------------------------------
 Flask==3.1.0
 Flask-SQLAlchemy==3.1.1
 Flask-JWT-Extended==4.7.1
@@ -8,3 +11,25 @@ PyMySQL==1.1.1
 cryptography==44.0.1
 redis==5.2.1
 pytest==8.3.4
+
+# ---------------------------------------------------------------
+# DEMO LOGINS (sample data only, pip ignores these comment lines)
+# ---------------------------------------------------------------
+# The app creates these users by itself when the backend starts.
+# Source: app/seed.py (owner, marketing 1) and app/seed_team.py (all others).
+# If you change a password there, change it here too.
+#
+# Role          Name              Email                   Password       What this person sees
+# Owner         Aarav Sharma      demo@nexora.ai          nexora123      Everything, all 18 pages
+# Manager       Meera Iyer        manager@nexora.ai       manager123     Everyone's data, can assign work
+# Sales 1       Karan Shah        sales1@nexora.ai        sales123       Own customers: Arjun, Neeraj, Kavya
+# Sales 2       Neha Joshi        sales2@nexora.ai        sales123       Own customers: Priya, Vikram, Sneha
+# Support       Sameer Kulkarni   support@nexora.ai       support123     Own tickets and chats
+# Marketing 1   Riya Verma        user@nexora.ai          user123        Own posts and calendar
+# Marketing 2   Tara Singh        marketing2@nexora.ai    marketing123   Own posts and calendar
+#
+# Rohan Kapoor is a customer with no sales person yet, so only the
+# owner and manager can see him. Use him to show "Assigned to".
+#
+# WARNING: these passwords are public. Before the app goes online, delete
+# this list, delete app/seed_team.py and turn off the demo data in app/__init__.py.

@@ -11,13 +11,14 @@ from app.services.ai_service import (
     score_lead_explainable,
     triage_ticket,
 )
-from app.utils.auth_helpers import require_workspace_role
+from app.security.decorators import require_permission
+from app.security.scope import find_visible, resolve_contact_id
 
 ai_bp = Blueprint("ai", __name__, url_prefix="/api/ai")
 
 
 @ai_bp.post("/generate-content")
-@require_workspace_role("editor")
+@require_permission("content.write")
 def generate_content(ws_id, member):
     data = request.get_json(silent=True) or {}
     prompt = (data.get("prompt") or "").strip()
@@ -43,7 +44,7 @@ def generate_content(ws_id, member):
 
 
 @ai_bp.post("/rewrite")
-@require_workspace_role("editor")
+@require_permission("content.write")
 def rewrite_post(ws_id, member):
     data = request.get_json(silent=True) or {}
     content = (data.get("content") or "").strip()
@@ -72,7 +73,7 @@ def rewrite_post(ws_id, member):
 
 
 @ai_bp.post("/smart-reply")
-@require_workspace_role("editor")
+@require_permission("ai.reply")
 def smart_reply(ws_id, member):
     data = request.get_json(silent=True) or {}
     text = (data.get("text") or "").strip()
@@ -98,9 +99,9 @@ def smart_reply(ws_id, member):
 
 
 @ai_bp.get("/lead-score/<int:contact_id>")
-@require_workspace_role("viewer")
-def explain_lead_score(ws_id, _member, contact_id):
-    c = Contact.query.filter_by(id=contact_id, workspace_id=ws_id).first()
+@require_permission("contacts.read")
+def explain_lead_score(ws_id, member, contact_id):
+    c = find_visible(Contact, ws_id, member, contact_id)
     if not c:
         return jsonify({"error": "Contact not found"}), 404
     leads = Lead.query.filter_by(workspace_id=ws_id, contact_id=c.id).all()
@@ -109,7 +110,7 @@ def explain_lead_score(ws_id, _member, contact_id):
 
 
 @ai_bp.post("/ticket-triage")
-@require_workspace_role("viewer")
+@require_permission("tickets.write")
 def ai_ticket_triage(_ws_id, _member):
     data = request.get_json(silent=True) or {}
     subject = data.get("subject") or ""
@@ -120,13 +121,13 @@ def ai_ticket_triage(_ws_id, _member):
 
 
 @ai_bp.post("/brain/chat")
-@require_workspace_role("viewer")
+@require_permission("ai_brain.use")
 def ai_brain_chat(ws_id, member):
     data = request.get_json(silent=True) or {}
     question = (data.get("question") or "").strip()
     if not question:
         return jsonify({"error": "question is required"}), 400
-    result = brain_chat(ws_id, question)
+    result = brain_chat(ws_id, question, member)
     db.session.add(
         AIGeneration(
             workspace_id=ws_id,
@@ -144,7 +145,7 @@ def ai_brain_chat(ws_id, member):
 
 
 @ai_bp.post("/brain/execute")
-@require_workspace_role("editor")
+@require_permission("ai_brain.use")
 def ai_brain_execute(ws_id, member):
     """Execute a confirmed AI-proposed action."""
     data = request.get_json(silent=True) or {}
@@ -161,7 +162,7 @@ def ai_brain_execute(ws_id, member):
             due_date=date.today() + timedelta(days=1),
             assigned_to=member.user_id,
             created_by=member.user_id,
-            contact_id=payload.get("contact_id"),
+            contact_id=resolve_contact_id(ws_id, member, payload.get("contact_id")),
         )
         db.session.add(task)
         db.session.add(

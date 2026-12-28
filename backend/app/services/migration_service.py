@@ -26,6 +26,7 @@ COLUMN_MIGRATIONS = {
         ("approval_status", "VARCHAR(30) DEFAULT 'approved'"),
         ("version", "INTEGER DEFAULT 1"),
         ("error_message", "TEXT"),
+        ("assigned_to", "INTEGER"),
     ],
     "contacts": [
         ("company_id", "INTEGER"),
@@ -44,6 +45,17 @@ COLUMN_MIGRATIONS = {
 }
 
 
+# Runs once, right after a column is added, to fill it for the rows that already exist.
+COLUMN_BACKFILLS = {
+    # An editor's old posts stay with that editor. Without this they would disappear for them.
+    ("posts", "assigned_to"): (
+        "UPDATE posts SET assigned_to = created_by WHERE created_by IN ("
+        "SELECT user_id FROM workspace_members WHERE workspace_members.workspace_id = posts.workspace_id "
+        "AND role NOT IN ('owner', 'admin', 'manager'))"
+    ),
+}
+
+
 def ensure_schema_updates():
     """Create new tables and safely add any missing columns to existing tables."""
     db.create_all()
@@ -59,6 +71,9 @@ def ensure_schema_updates():
                 stmt = text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}")
                 try:
                     db.session.execute(stmt)
+                    backfill = COLUMN_BACKFILLS.get((table_name, col_name))
+                    if backfill:
+                        db.session.execute(text(backfill))
                     db.session.commit()
                     logger.info("Added column %s.%s", table_name, col_name)
                 except Exception as exc:

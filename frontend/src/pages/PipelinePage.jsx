@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
+import AssignSelect from "../components/AssignSelect";
 import { useAuth } from "../context/AuthContext";
+import { useConfirm } from "../context/ConfirmContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
+import { useTeam } from "../lib/useTeam";
 
 export default function PipelinePage() {
-  const { workspaceVersion } = useAuth();
+  const { workspaceVersion, can } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
+  const { team, canAssign, assign } = useTeam();
 
   const [stages, setStages] = useState([]);
   const [leads, setLeads] = useState([]);
@@ -27,7 +32,7 @@ export default function PipelinePage() {
     const [pData, cData, campData] = await Promise.all([
       apiRequest("/crm/pipeline"),
       apiRequest("/crm/contacts"),
-      apiRequest("/campaigns").catch(() => ({ campaigns: [] })),
+      can("campaigns.read") ? apiRequest("/campaigns").catch(() => ({ campaigns: [] })) : { campaigns: [] },
     ]);
     setStages(pData.stages || []);
     setLeads(pData.leads || []);
@@ -78,9 +83,14 @@ export default function PipelinePage() {
     }
   }
 
-  async function deleteLead(leadId) {
+  async function assignLead(lead, userId) {
+    if (await assign(`/crm/leads/${lead.id}`, lead.title, userId)) load().catch((e) => toast.error(e.message));
+  }
+
+  async function deleteLead(lead) {
+    if (!(await confirm({ title: `Delete the deal "${lead.title}"?` }))) return;
     try {
-      await apiRequest(`/crm/leads/${leadId}`, { method: "DELETE" });
+      await apiRequest(`/crm/leads/${lead.id}`, { method: "DELETE" });
       toast.success("Deal removed");
       load();
     } catch (err) {
@@ -130,12 +140,14 @@ export default function PipelinePage() {
                   <div key={l.id} className="nx-elevated p-3 rounded-lg space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="text-xs font-medium leading-snug">{l.title}</div>
-                      <button
-                        onClick={() => deleteLead(l.id)}
-                        className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer shrink-0"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
+                      {can("leads.delete") && (
+                        <button
+                          onClick={() => deleteLead(l)}
+                          className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                     <div className="text-[11px] text-[var(--text-secondary)]">
                       {l.contact?.full_name} {l.contact?.company ? `· ${l.contact.company}` : ""}
@@ -162,6 +174,15 @@ export default function PipelinePage() {
                         </option>
                       ))}
                     </select>
+                    {canAssign && (
+                      <AssignSelect
+                        team={team}
+                        permission="leads.read"
+                        value={l.assigned_to}
+                        onChange={(userId) => assignLead(l, userId)}
+                        className="w-full py-1 text-[11px]"
+                      />
+                    )}
                   </div>
                 ))}
               </div>

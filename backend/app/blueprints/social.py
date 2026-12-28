@@ -5,7 +5,16 @@ from flask import Blueprint, jsonify, request
 from app.extensions import db
 from app.models import Post, PostTarget, SocialAccount
 from app.services.social_adapter import get_social_adapter
-from app.utils.auth_helpers import log_audit_event, require_workspace_role
+from app.security.decorators import require_permission
+from app.security.scope import (
+    default_assignee,
+    find_visible,
+    resolve_assignee,
+    resolve_campaign_id,
+    scoped_query,
+)
+from app.utils.auth_helpers import log_audit_event
+from app.utils.parsing import parse_datetime, parse_int
 
 social_bp = Blueprint("social", __name__, url_prefix="/api/social")
 
@@ -18,6 +27,7 @@ def _serialize_post(post: Post) -> dict:
         "media_urls": post.media_urls or [],
         "hashtags": post.hashtags or [],
         "campaign_id": post.campaign_id,
+        "assigned_to": post.assigned_to,
         "category": post.category,
         "tags": post.tags or [],
         "approval_status": post.approval_status or "approved",
@@ -43,7 +53,7 @@ def _serialize_post(post: Post) -> dict:
 
 
 @social_bp.get("/accounts")
-@require_workspace_role("viewer")
+@require_permission("social_accounts.read")
 def list_accounts(ws_id, _member):
     accounts = SocialAccount.query.filter_by(workspace_id=ws_id).all()
     return jsonify({
@@ -63,7 +73,7 @@ def list_accounts(ws_id, _member):
 
 
 @social_bp.post("/accounts/connect-demo")
-@require_workspace_role("admin")
+@require_permission("social_accounts.manage")
 def connect_demo_account(ws_id, member):
     data = request.get_json(silent=True) or {}
     platform = (data.get("platform") or "linkedin").lower()
@@ -96,7 +106,7 @@ def connect_demo_account(ws_id, member):
 
 
 @social_bp.delete("/accounts/<int:account_id>")
-@require_workspace_role("admin")
+@require_permission("social_accounts.manage")
 def disconnect_account(ws_id, member, account_id):
     acc = SocialAccount.query.filter_by(id=account_id, workspace_id=ws_id).first()
     if not acc:
@@ -108,21 +118,21 @@ def disconnect_account(ws_id, member, account_id):
 
 
 @social_bp.get("/posts")
-@require_workspace_role("viewer")
-def list_posts(ws_id, _member):
+@require_permission("content.read")
+def list_posts(ws_id, member):
     status = request.args.get("status")
     campaign_id = request.args.get("campaign_id")
-    query = Post.query.filter_by(workspace_id=ws_id)
+    query = scoped_query(Post, ws_id, member)
     if status:
         query = query.filter_by(status=status)
     if campaign_id:
-        query = query.filter_by(campaign_id=int(campaign_id))
+        query = query.filter_by(campaign_id=parse_int(campaign_id, "Campaign"))
     posts = query.order_by(Post.created_at.desc()).all()
     return jsonify({"posts": [_serialize_post(p) for p in posts]})
 
 
 @social_bp.post("/posts")
-@require_workspace_role("editor")
+@require_permission("content.write")
 def create_post(ws_id, member):
     data = request.get_json(silent=True) or {}
     title = (data.get("title") or "").strip() or "Untitled Post"
@@ -132,13 +142,17 @@ def create_post(ws_id, member):
 
     target_ids = data.get("target_account_ids") or []
     action = (data.get("action") or "draft").lower()
-    scheduled_raw = data.get("scheduled_at")
-    scheduled_dt = datetime.fromisoformat(scheduled_raw.replace("Z", "+00:00")) if scheduled_raw else None
+    scheduled_dt = parse_datetime(data.get("scheduled_at"), "Schedule time")
+
+    assigned_to = default_assignee(member)
+    if data.get("assigned_to"):
+        assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "content.read")
 
     post = Post(
         workspace_id=ws_id,
         created_by=member.user_id,
-        campaign_id=int(data["campaign_id"]) if data.get("campaign_id") else None,
+        assigned_to=assigned_to,
+        campaign_id=resolve_campaign_id(ws_id, data.get("campaign_id")),
         title=title,
         body=body,
         media_urls=data.get("media_urls") or [],
@@ -176,9 +190,9 @@ def create_post(ws_id, member):
 
 
 @social_bp.patch("/posts/<int:post_id>")
-@require_workspace_role("editor")
-def update_post(ws_id, _member, post_id):
-    post = Post.query.filter_by(id=post_id, workspace_id=ws_id).first()
+@require_permission("content.write")
+def update_post(ws_id, member, post_id):
+    post = find_visible(Post, ws_id, member, post_id)
     if not post:
         return jsonify({"error": "Post not found"}), 404
     data = request.get_json(silent=True) or {}
@@ -189,11 +203,12 @@ def update_post(ws_id, _member, post_id):
         post.hashtags = data["hashtags"] or []
     if "media_urls" in data:
         post.media_urls = data["media_urls"] or []
+    if "assigned_to" in data:
+        post.assigned_to = resolve_assignee(ws_id, member, data["assigned_to"], "content.read")
     if "campaign_id" in data:
-        post.campaign_id = int(data["campaign_id"]) if data["campaign_id"] else None
+        post.campaign_id = resolve_campaign_id(ws_id, data["campaign_id"])
     if "scheduled_at" in data:
-        raw = data["scheduled_at"]
-        post.scheduled_at = datetime.fromisoformat(raw.replace("Z", "+00:00")) if raw else None
+        post.scheduled_at = parse_datetime(data["scheduled_at"], "Schedule time")
         if post.scheduled_at and post.status == "draft":
             post.status = "scheduled"
     post.version = (post.version or 1) + 1
@@ -202,9 +217,9 @@ def update_post(ws_id, _member, post_id):
 
 
 @social_bp.delete("/posts/<int:post_id>")
-@require_workspace_role("editor")
-def delete_post(ws_id, _member, post_id):
-    post = Post.query.filter_by(id=post_id, workspace_id=ws_id).first()
+@require_permission("content.write")
+def delete_post(ws_id, member, post_id):
+    post = find_visible(Post, ws_id, member, post_id)
     if not post:
         return jsonify({"error": "Post not found"}), 404
     db.session.delete(post)
@@ -213,9 +228,9 @@ def delete_post(ws_id, _member, post_id):
 
 
 @social_bp.post("/posts/<int:post_id>/publish")
-@require_workspace_role("editor")
-def publish_now(ws_id, _member, post_id):
-    post = Post.query.filter_by(id=post_id, workspace_id=ws_id).first()
+@require_permission("content.write")
+def publish_now(ws_id, member, post_id):
+    post = find_visible(Post, ws_id, member, post_id)
     if not post:
         return jsonify({"error": "Post not found"}), 404
 
@@ -237,11 +252,11 @@ def publish_now(ws_id, _member, post_id):
 
 
 @social_bp.post("/posts/run-scheduled")
-@require_workspace_role("editor")
-def run_scheduled_posts(ws_id, _member):
-    """Publish all scheduled posts whose scheduled_at <= now."""
+@require_permission("content.write")
+def run_scheduled_posts(ws_id, member):
+    """Publish the due posts this user can see: editors only their own, managers all."""
     now = datetime.now(timezone.utc)
-    due_posts = Post.query.filter_by(workspace_id=ws_id, status="scheduled").all()
+    due_posts = scoped_query(Post, ws_id, member).filter(Post.status == "scheduled").all()
     published_ids = []
     for post in due_posts:
         sched = post.scheduled_at

@@ -1,8 +1,10 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { ConfirmProvider } from "./context/ConfirmContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { ToastProvider } from "./context/ToastContext";
+import AcceptInvitePage from "./pages/AcceptInvitePage";
 import AIBrainPage from "./pages/AIBrainPage";
 import AnalyticsPage from "./pages/AnalyticsPage";
 import AutomationPage from "./pages/AutomationPage";
@@ -18,13 +20,14 @@ import LoginPage from "./pages/LoginPage";
 import MediaLibraryPage from "./pages/MediaLibraryPage";
 import OverviewPage from "./pages/OverviewPage";
 import PipelinePage from "./pages/PipelinePage";
+import ResetPasswordPage from "./pages/ResetPasswordPage";
 import StudioPage from "./pages/StudioPage";
 import TasksPage from "./pages/TasksPage";
 import TicketsPage from "./pages/TicketsPage";
 import WorkspaceSettingsPage from "./pages/WorkspaceSettingsPage";
 
 function ProtectedRoutes() {
-  const { user, loading } = useAuth();
+  const { user, loading, canOpen } = useAuth();
   if (loading) {
     return (
       <div className="min-h-screen bg-[var(--bg-app)] flex items-center justify-center text-xs text-[var(--text-muted)]">
@@ -34,27 +37,32 @@ function ProtectedRoutes() {
   }
   if (!user) return <Navigate to="/login" replace />;
 
+  // A page this role cannot use sends the user back to the dashboard, even by direct URL.
+  const page = (path, element) => (
+    <Route path={path} element={canOpen(path) ? element : <Navigate to="/dashboard" replace />} />
+  );
+
   return (
     <AppShell>
       <Routes>
-        <Route path="/dashboard" element={<OverviewPage />} />
-        <Route path="/ai-brain" element={<AIBrainPage />} />
-        <Route path="/studio" element={<StudioPage />} />
-        <Route path="/calendar" element={<CalendarPage />} />
-        <Route path="/marketing/media" element={<MediaLibraryPage />} />
-        <Route path="/marketing/inbox" element={<InboxPage />} />
-        <Route path="/marketing/campaigns" element={<CampaignsPage />} />
-        <Route path="/crm/pipeline" element={<PipelinePage />} />
-        <Route path="/crm/contacts" element={<ContactsPage />} />
-        <Route path="/crm/companies" element={<CompaniesPage />} />
-        <Route path="/operations/tasks" element={<TasksPage />} />
-        <Route path="/operations/tickets" element={<TicketsPage />} />
-        <Route path="/operations/email" element={<EmailCenterPage />} />
-        <Route path="/operations/forms" element={<FormsPage />} />
-        <Route path="/operations/automation" element={<AutomationPage />} />
-        <Route path="/analytics" element={<AnalyticsPage />} />
-        <Route path="/settings/integrations" element={<IntegrationsPage />} />
-        <Route path="/settings/workspace" element={<WorkspaceSettingsPage />} />
+        {page("/dashboard", <OverviewPage />)}
+        {page("/ai-brain", <AIBrainPage />)}
+        {page("/studio", <StudioPage />)}
+        {page("/calendar", <CalendarPage />)}
+        {page("/marketing/media", <MediaLibraryPage />)}
+        {page("/marketing/inbox", <InboxPage />)}
+        {page("/marketing/campaigns", <CampaignsPage />)}
+        {page("/crm/pipeline", <PipelinePage />)}
+        {page("/crm/contacts", <ContactsPage />)}
+        {page("/crm/companies", <CompaniesPage />)}
+        {page("/operations/tasks", <TasksPage />)}
+        {page("/operations/tickets", <TicketsPage />)}
+        {page("/operations/email", <EmailCenterPage />)}
+        {page("/operations/forms", <FormsPage />)}
+        {page("/operations/automation", <AutomationPage />)}
+        {page("/analytics", <AnalyticsPage />)}
+        {page("/settings/integrations", <IntegrationsPage />)}
+        {page("/settings/workspace", <WorkspaceSettingsPage />)}
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
     </AppShell>
@@ -65,14 +73,18 @@ export default function App() {
   return (
     <ThemeProvider>
       <ToastProvider>
-        <AuthProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/*" element={<ProtectedRoutes />} />
-            </Routes>
-          </BrowserRouter>
-        </AuthProvider>
+        <ConfirmProvider>
+          <AuthProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
+                <Route path="/accept-invite" element={<AcceptInvitePage />} />
+                <Route path="/*" element={<ProtectedRoutes />} />
+              </Routes>
+            </BrowserRouter>
+          </AuthProvider>
+        </ConfirmProvider>
       </ToastProvider>
     </ThemeProvider>
   );

@@ -107,6 +107,7 @@ class Post(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     workspace_id = db.Column(db.Integer, db.ForeignKey("workspaces.id"), nullable=False, index=True)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    assigned_to = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
     campaign_id = db.Column(db.Integer, db.ForeignKey("campaigns.id"), nullable=True)
     title = db.Column(db.String(200), nullable=False)
     body = db.Column(db.Text, nullable=False)

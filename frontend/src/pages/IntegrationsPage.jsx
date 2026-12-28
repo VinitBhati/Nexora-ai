@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Link2, Plug, Trash2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useConfirm } from "../context/ConfirmContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
 
@@ -14,6 +15,7 @@ const CATALOG = [
 export default function IntegrationsPage() {
   const { workspaceVersion } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const [accounts, setAccounts] = useState([]);
 
   async function load() {
@@ -38,9 +40,15 @@ export default function IntegrationsPage() {
     }
   }
 
-  async function disconnect(id) {
+  async function disconnect(acc) {
+    const yes = await confirm({
+      title: `Disconnect ${acc.account_handle || acc.platform}?`,
+      message: "You can connect it again later.",
+      action: "Disconnect",
+    });
+    if (!yes) return;
     try {
-      await apiRequest(`/social/accounts/${id}`, { method: "DELETE" });
+      await apiRequest(`/social/accounts/${acc.id}`, { method: "DELETE" });
       toast.success("Account disconnected");
       load();
     } catch (err) {
@@ -91,7 +99,7 @@ export default function IntegrationsPage() {
                         {acc.account_handle}{" "}
                         {acc.is_mock && <span className="text-[10px] text-amber-500">(Demo Mode)</span>}
                       </span>
-                      <button onClick={() => disconnect(acc.id)} className="text-rose-500 hover:opacity-80 cursor-pointer">
+                      <button onClick={() => disconnect(acc)} className="text-rose-500 hover:opacity-80 cursor-pointer">
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>

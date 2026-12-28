@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
 import { Calendar, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
+import AssignSelect from "../components/AssignSelect";
 import { useAuth } from "../context/AuthContext";
+import { useConfirm } from "../context/ConfirmContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
+import { useTeam } from "../lib/useTeam";
 
 export default function StudioPage() {
   const { workspaceVersion } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
+  const { team, canAssign, assign } = useTeam();
 
   const [accounts, setAccounts] = useState([]);
   const [campaigns, setCampaigns] = useState([]);
@@ -24,6 +29,7 @@ export default function StudioPage() {
   const [selectedAccounts, setSelectedAccounts] = useState([]);
   const [scheduledAt, setScheduledAt] = useState("");
   const [aiGenerated, setAiGenerated] = useState(false);
+  const [assignedTo, setAssignedTo] = useState(null);
 
   async function load() {
     const [accRes, postRes, campRes] = await Promise.all([
@@ -95,6 +101,7 @@ export default function StudioPage() {
           hashtags: hashtags.split(/\s+/).filter(Boolean),
           target_account_ids: selectedAccounts,
           campaign_id: campaignId ? Number(campaignId) : null,
+          assigned_to: assignedTo,
           action,
           scheduled_at: scheduledAt ? new Date(scheduledAt).toISOString() : null,
           ai_generated: aiGenerated,
@@ -112,11 +119,16 @@ export default function StudioPage() {
       setBody("");
       setHashtags("");
       setScheduledAt("");
+      setAssignedTo(null);
       setAiGenerated(false);
       load();
     } catch (err) {
       toast.error(err.message);
     }
+  }
+
+  async function assignPost(post, userId) {
+    if (await assign(`/social/posts/${post.id}`, post.title, userId)) load().catch((e) => toast.error(e.message));
   }
 
   async function publishExisting(id) {
@@ -129,9 +141,10 @@ export default function StudioPage() {
     }
   }
 
-  async function deletePost(id) {
+  async function deletePost(post) {
+    if (!(await confirm({ title: `Delete the post "${post.title}"?` }))) return;
     try {
-      await apiRequest(`/social/posts/${id}`, { method: "DELETE" });
+      await apiRequest(`/social/posts/${post.id}`, { method: "DELETE" });
       toast.success("Post deleted");
       load();
     } catch (err) {
@@ -239,6 +252,19 @@ export default function StudioPage() {
               </button>
             </div>
 
+            {canAssign && (
+              <label className="block">
+                <div className="text-xs text-[var(--text-secondary)] mb-1.5">Assigned to</div>
+                <AssignSelect
+                  team={team}
+                  permission="content.read"
+                  value={assignedTo}
+                  onChange={setAssignedTo}
+                  className="w-full"
+                />
+              </label>
+            )}
+
             <div>
               <div className="text-xs text-[var(--text-secondary)] mb-1.5">Target Channels</div>
               <div className="flex flex-wrap gap-2">
@@ -301,6 +327,15 @@ export default function StudioPage() {
                   </span>
                 </div>
                 <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2">{p.body}</p>
+                {canAssign && (
+                  <AssignSelect
+                    team={team}
+                    permission="content.read"
+                    value={p.assigned_to}
+                    onChange={(userId) => assignPost(p, userId)}
+                    className="w-full py-1 text-[11px]"
+                  />
+                )}
                 <div className="flex items-center justify-between pt-1">
                   <div className="flex gap-1">
                     {p.targets?.map((t) => (
@@ -319,7 +354,7 @@ export default function StudioPage() {
                       </button>
                     )}
                     <button
-                      onClick={() => deletePost(p.id)}
+                      onClick={() => deletePost(p)}
                       className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

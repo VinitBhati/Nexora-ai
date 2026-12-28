@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { Building2, Globe, Plus, Trash2, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useConfirm } from "../context/ConfirmContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
 
 export default function CompaniesPage() {
-  const { workspaceVersion } = useAuth();
+  const { workspaceVersion, can } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const [companies, setCompanies] = useState([]);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ name: "", domain: "", industry: "", size: "11-50", website: "", notes: "" });
@@ -33,9 +35,10 @@ export default function CompaniesPage() {
     }
   }
 
-  async function handleDelete(id) {
+  async function handleDelete(company) {
+    if (!(await confirm({ title: `Delete ${company.name}?` }))) return;
     try {
-      await apiRequest(`/crm/companies/${id}`, { method: "DELETE" });
+      await apiRequest(`/crm/companies/${company.id}`, { method: "DELETE" });
       toast.success("Company deleted");
       load();
     } catch (err) {
@@ -71,9 +74,11 @@ export default function CompaniesPage() {
                   <div className="text-[11px] text-[var(--text-muted)]">{c.industry || "General"} · {c.size || "—"} employees</div>
                 </div>
               </div>
-              <button onClick={() => handleDelete(c.id)} className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer">
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              {can("companies.delete") && (
+                <button onClick={() => handleDelete(c)} className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
             {c.website && (
               <div className="flex items-center gap-1.5 text-xs text-[var(--accent)]">

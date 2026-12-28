@@ -56,7 +56,7 @@ Nexora AI is structured as a **multi-tenant, workspace-isolated modular monolith
 
 ## 4. Security & Multi-Tenancy
 - Every tenant-owned table carries `workspace_id` with an index.
-- Every protected endpoint uses `@require_workspace_role(min_role)` which verifies JWT, resolves `X-Workspace-Id` against `WorkspaceMember`, and enforces RBAC (`owner > admin > manager > editor > sales_rep > support_agent > analyst > viewer`).
+- Every protected endpoint uses `@require_permission("module.action")` which verifies JWT, resolves `X-Workspace-Id` against `WorkspaceMember`, and enforces RBAC (`owner > admin > manager > editor > sales_rep > support_agent > analyst > viewer`).
 - JWT `purpose` claim validation on email verification and password reset tokens.
 - Sensitive actions logged to `AuditEvent`.
 - No API keys or social access tokens ever returned to the frontend.

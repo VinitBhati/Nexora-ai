@@ -12,16 +12,33 @@ export default function LoginPage() {
   const [mode, setMode] = useState("login"); // login, register, forgot
   const [name, setName] = useState("");
   const [workspaceName, setWorkspaceName] = useState("");
-  const [email, setEmail] = useState("demo@nexora.ai");
-  const [password, setPassword] = useState("nexora123");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [demoReset, setDemoReset] = useState(false); // true = set the password right here (demo only)
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  async function openForgot() {
+    setError("");
+    setInfo("");
+    setPassword("");
+    setRepeat("");
+    // The backend setting decides: three fields (demo) or an email link (real use).
+    const res = await apiRequest("/auth/reset-options").catch(() => ({}));
+    setDemoReset(Boolean(res.demo_reset));
+    setMode("forgot");
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
     setInfo("");
+    if (mode === "forgot" && demoReset && password !== repeat) {
+      setError("The two passwords are not the same");
+      return;
+    }
     setSubmitting(true);
     try {
       if (mode === "login") {
@@ -30,6 +47,15 @@ export default function LoginPage() {
       } else if (mode === "register") {
         await register(name, email, password, workspaceName);
         navigate("/dashboard");
+      } else if (demoReset) {
+        const res = await apiRequest("/auth/demo-reset-password", {
+          method: "POST",
+          body: JSON.stringify({ email, password }),
+        });
+        setPassword("");
+        setRepeat("");
+        setMode("login");
+        setInfo(res.message);
       } else {
         const res = await apiRequest("/auth/forgot-password", {
           method: "POST",
@@ -147,6 +173,34 @@ export default function LoginPage() {
             />
           </div>
 
+          {mode === "forgot" && demoReset && (
+            <>
+              <div>
+                <label className="block text-[var(--text-secondary)] mb-1">New Password</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="nx-input w-full"
+                />
+              </div>
+              <div>
+                <label className="block text-[var(--text-secondary)] mb-1">Repeat Password</label>
+                <input
+                  type="password"
+                  required
+                  autoComplete="new-password"
+                  value={repeat}
+                  onChange={(e) => setRepeat(e.target.value)}
+                  className="nx-input w-full"
+                />
+              </div>
+            </>
+          )}
+
           {mode !== "forgot" && (
             <div>
               <div className="flex items-center justify-between mb-1">
@@ -154,7 +208,7 @@ export default function LoginPage() {
                 {mode === "login" && (
                   <button
                     type="button"
-                    onClick={() => setMode("forgot")}
+                    onClick={openForgot}
                     className="text-[11px] text-[var(--accent)] hover:underline cursor-pointer"
                   >
                     Forgot password?
@@ -178,43 +232,11 @@ export default function LoginPage() {
               ? "Sign In"
               : mode === "register"
               ? "Create Workspace"
+              : demoReset
+              ? "Change Password"
               : "Send Reset Link"}
           </button>
         </form>
-
-        {mode === "login" && (
-          <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2 text-[11px] text-[var(--text-muted)]">
-            <div className="flex items-center justify-between">
-              <span>Quick-fill demo credentials:</span>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail("demo@nexora.ai");
-                    setPassword("nexora123");
-                  }}
-                  className="px-2 py-0.5 rounded nx-elevated hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
-                >
-                  Owner (Admin)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail("user@nexora.ai");
-                    setPassword("user123");
-                  }}
-                  className="px-2 py-0.5 rounded nx-elevated hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
-                >
-                  Standard User
-                </button>
-              </div>
-            </div>
-            <div className="font-mono-num text-[var(--text-secondary)] flex justify-between">
-              <span>demo@nexora.ai / nexora123</span>
-              <span>user@nexora.ai / user123</span>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
